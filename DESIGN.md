@@ -47,9 +47,18 @@ On saturated fills only white headings at large sizes, or dark ink. Text selecti
 - **Celebrate**: one toast for the biggest moment (level > goal > streak > XP).
 - **Onboarding**: one question per screen, large answer cards that move on by themselves for single choices, a mint progress bar, and a "building your plan" beat before the summary.
 
+## Landing page (`app/page.tsx`)
+
+Persuade surface for signed-out visitors; signed-in visitors are sent to Home. The page **is the path**: one SVG behind the whole page threads every step circle, a faint dashed track shows the way and a 6px grape line draws over it as you scroll. Steps above the reading line (55% of the viewport) turn into mint checks, the step at it is current (grape, pulsing), and Pip sits on top of the current step except where the step's demo already has a Pip (one Pip per view). The final step is a sun trophy, "Your offer", with the closing call to action.
+
+- First viewport: headline in Fredoka up to 68px with the primary "Start my plan" (→ /register) and "I already have an account"; on the right, a cheering Pip above the glowing Start step with three tilted stickers from the app's own top bar (streak, +XP, You know this).
+- Each step row: text on one side, a working demo panel (white, `rounded-3xl`, `shadow-lift`) on the other, alternating; below md the circles move to a 56px left column and text and demo stack.
+- Demos (`components/landing/Demos.tsx`) are interactive and use sample content; anything that looks like personal data carries an "Example" tag. No testimonials or statistics.
+- Copy goes through `t()` like the app, with an EN/PT switch in the header and footer.
+
 ## Motion
 
-Exponential ease-out (`cubic-bezier(.16,1,.3,1)`). Signature moment: the celebration pop. Ambient motion stays limited to Pip's bob, the current step's pulse and a lit flame's flicker. `prefers-reduced-motion` disables all of it.
+Exponential ease-out (`cubic-bezier(.16,1,.3,1)`). Signature moment: the celebration pop. Ambient motion stays limited to Pip's bob, the current step's pulse and a lit flame's flicker; on the landing page, the path drawing itself on scroll. `prefers-reduced-motion` disables all of it.
 
 ## Layout
 
