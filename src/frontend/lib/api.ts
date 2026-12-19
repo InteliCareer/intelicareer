@@ -93,6 +93,7 @@ export const marketApi = {
     api.get('/market/top-skills', { params: { role, days } }),
   recentJobs: (role?: string, remote?: boolean) =>
     api.get('/market/recent-jobs', { params: { role, remote } }),
+  skillGapArea: (area?: string) => api.get('/market/skill-gap/area', { params: area ? { area } : {} }),
   skillGap: (role?: string) =>
     api.get('/market/skill-gap', { params: { role } }),
   salaryRanges: (role?: string) =>
@@ -111,6 +112,8 @@ export const resumeApi = {
   info: () => api.get('/resume'),
   download: () => api.get('/resume/download', { responseType: 'blob' }),
   remove: () => api.delete('/resume'),
+  scan: () => api.post('/resume/scan'),
+  match: (text: string) => api.post('/resume/match', { text }),
 }
 
 // Scraper helpers
@@ -134,4 +137,34 @@ export const autoApplyApi = {
   eligible: () => api.get('/auto-apply/eligible'),
   skip: (jobId: string) => api.patch(`/auto-apply/${jobId}/skip`),
   toggleSave: (jobId: string) => api.patch(`/auto-apply/${jobId}/save`),
+}
+
+// Progress (XP, streaks, daily goal, onboarding)
+export const progressApi = {
+  me: () => api.get('/progress/me'),
+  settings: (data: { dailyGoal?: number; timezone?: string; activeRoadmap?: string; paths?: string[] }) =>
+    api.put('/progress/settings', data),
+  onboarding: (data: Record<string, unknown>) => api.post('/progress/onboarding', data),
+}
+
+// Roadmaps
+export const roadmapsApi = {
+  list: () => api.get('/roadmaps'),
+  get: (slug: string) => api.get(`/roadmaps/${slug}`),
+  setStatus: (slug: string, node: string, status: string) =>
+    api.put(`/roadmaps/${slug}/nodes/${node}`, { status }),
+  // option null hands the pick back to the roadmap.
+  choose: (slug: string, node: string, option: string | null) =>
+    api.put(`/roadmaps/${slug}/choices/${node}`, { option }),
+  // Several roadmaps as one plan; without paths, the ones the user follows.
+  crossover: (lang: string, paths?: string[]) =>
+    api.get('/roadmaps/crossover', { params: { lang, ...(paths && { paths: paths.join(',') }) } }),
+  combos: () => api.get('/roadmaps/combos'),
+}
+
+// Email alerts
+export const alertsApi = {
+  get: () => api.get('/alerts'),
+  update: (data: { jobAlerts?: 'off' | 'daily' | 'weekly'; streakReminder?: boolean; reminderHour?: number }) => api.put('/alerts', data),
+  test: (type: 'jobs' | 'streak') => api.post('/alerts/test', { type }),
 }

@@ -1,9 +1,12 @@
 'use client'
 
 import { useState, useEffect, useCallback, useRef } from 'react'
+import Link from 'next/link'
+import { useQueryClient } from '@tanstack/react-query'
+import { useT } from '@/lib/i18n'
 import { scraperApi, autoApplyApi, resumeApi, userApi } from '@/lib/api'
 import {
-  Rocket, Search, X, Loader2, Bot,
+  Rocket, Search, X, Loader2, Bot, CheckCircle2,
 } from 'lucide-react'
 import ChatPanel from './ChatPanel'
 import { JobCard } from './components/JobCard'
@@ -17,11 +20,27 @@ import type {
 type Tab = 'eligible' | 'saved' | 'applied' | 'all'
 
 export default function AutoApplyPage() {
+  const qc = useQueryClient()
+  const { t: tr, tn } = useT()
+  // A short confirmation after a job lands in (or leaves) Applications.
+  const [notice, setNotice] = useState<string | null>(null)
+  useEffect(() => {
+    if (!notice) return
+    const t = setTimeout(() => setNotice(null), 6000)
+    return () => clearTimeout(t)
+  }, [notice])
+  // The tracker, pipeline and XP all change when a job is saved or applied.
+  const refreshTracker = () => {
+    for (const key of [['applications'], ['app-stats'], ['progress'], ['roadmap'], ['roadmaps']]) qc.invalidateQueries({ queryKey: key })
+  }
   // ── Job list state ─────────────────────────────────────────────
   const [jobs, setJobs] = useState<Job[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState<Tab>('eligible')
+  // On "For you", only jobs that fit your resume and profile, best first.
+  const [fitOnly, setFitOnly] = useState(true)
+  const [hidden, setHidden] = useState(0)
   const [search, setSearch] = useState('')
   const [hasInteracted, setHasInteracted] = useState(false)
 
@@ -62,11 +81,8 @@ export default function AutoApplyPage() {
   }, [search])
 
   // ── Fetchers ───────────────────────────────────────────────────
-  const fetchJobs = useCallback(async (opts?: { force?: boolean }) => {
-    if (!opts?.force && !hasInteracted && !debouncedSearch && tab === 'eligible') {
-      setJobs([]); setTotal(0); setLoading(false)
-      return
-    }
+  // Callers still pass { force: true }; every fetch is a real fetch now.
+  const fetchJobs = useCallback(async (..._args: [{ force?: boolean }?]) => {
     setLoading(true)
     try {
       const params: Record<string, string> = {}
@@ -74,14 +90,16 @@ export default function AutoApplyPage() {
       if (tab === 'eligible')      params.status = 'ELIGIBLE'
       else if (tab === 'applied')  params.status = 'APPLIED'
       else if (tab === 'saved')    params.status = 'SAVED'
+      if (tab === 'eligible' && fitOnly) params.match = 'true'
       const { data } = await scraperApi.jobs(params)
       setJobs(data.jobs)
       setTotal(data.total)
+      setHidden(data.hidden ?? 0)
     } catch (err) {
       console.error('Failed to fetch jobs:', err)
     }
     setLoading(false)
-  }, [debouncedSearch, tab, hasInteracted])
+  }, [debouncedSearch, tab, fitOnly])
 
   const fetchStats = useCallback(async () => {
     try {
@@ -156,8 +174,10 @@ export default function AutoApplyPage() {
     try {
       await resumeApi.upload(file)
       await fetchResume()
+      // New resume, new skills: rescore the list.
+      await fetchJobs({ force: true })
     } catch (err: any) {
-      alert(err.response?.data?.error || 'Upload failed')
+      alert(err.response?.data?.error || tr('Upload failed'))
     }
     setUploading(false)
     if (fileInputRef.current) fileInputRef.current.value = ''
@@ -173,17 +193,17 @@ export default function AutoApplyPage() {
       a.click()
       window.URL.revokeObjectURL(url)
     } catch {
-      alert('Download failed')
+      alert(tr('Download failed'))
     }
   }
 
   async function handleRemoveResume() {
-    if (!confirm('Remove your resume?')) return
+    if (!confirm(tr('Remove your resume?'))) return
     try {
       await resumeApi.remove()
       setResume({ hasResume: false })
     } catch {
-      alert('Failed to remove resume')
+      alert(tr('Failed to remove resume'))
     }
   }
 
@@ -205,11 +225,13 @@ export default function AutoApplyPage() {
       await autoApplyApi.apply(job.id)
       await fetchJobs({ force: true })
       await fetchStats()
+      refreshTracker()
       setConfirmApplyJob(null)
       setHasInteracted(true)
       setTab('applied')
+      setNotice(tr('{title} at {company} is in Applications as Applied. Move it along as you hear back.', { title: job.title, company: job.company }))
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Failed to mark as applied')
+      alert(err.response?.data?.message || tr('Failed to mark as applied'))
     }
     setConfirming(false)
   }
@@ -220,6 +242,8 @@ export default function AutoApplyPage() {
     try {
       const ids = Array.from(selectedJobs)
       await autoApplyApi.bulkApply(ids)
+      refreshTracker()
+      setNotice(tn(ids.length, '{n} job added to Applications as Applied.', '{n} jobs added to Applications as Applied.'))
       for (const jobId of ids) {
         const job = jobs.find(j => j.id === jobId)
         if (job?.applyUrl || job?.sourceUrl) {
@@ -238,6 +262,7 @@ export default function AutoApplyPage() {
   async function handleSkip(jobId: string) {
     try {
       await autoApplyApi.skip(jobId)
+      refreshTracker()
       await fetchJobs({ force: true })
       await fetchStats()
     } catch (err) { console.error('Skip failed:', err) }
@@ -246,7 +271,11 @@ export default function AutoApplyPage() {
   async function handleSave(jobId: string) {
     setSavingMap(prev => ({ ...prev, [jobId]: true }))
     try {
-      await autoApplyApi.toggleSave(jobId)
+      const { data } = await autoApplyApi.toggleSave(jobId)
+      const job = jobs.find(j => j.id === jobId)
+      refreshTracker()
+      if (job && data.status === 'saved') setNotice(tr('{title} at {company} is in Applications as Bookmarked.', { title: job.title, company: job.company }))
+      else if (job && data.status === 'eligible') setNotice(tr('{title} removed from your saved jobs.', { title: job.title }))
       await fetchJobs({ force: true })
       await fetchStats()
     } catch (err) { console.error('Save failed:', err) }
@@ -263,7 +292,7 @@ export default function AutoApplyPage() {
         ? { ...j, evaluationGrade: data.evaluation.grade, evaluationScore: data.evaluation.score }
         : j))
     } catch (err: any) {
-      alert(err.response?.data?.error || 'Evaluation failed')
+      alert(err.response?.data?.error || tr('Evaluation failed'))
     }
     setEvaluating(prev => ({ ...prev, [jobId]: false }))
   }
@@ -284,16 +313,16 @@ export default function AutoApplyPage() {
   }
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
+    <div className="mx-auto max-w-7xl space-y-6 px-4 pb-28 pt-6 sm:px-8 sm:pt-8">
       {/* Header */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-bold text-gray-100 flex items-center gap-2">
-            <Rocket className="w-6 h-6 text-brand-400" />
-            Auto Apply
+          <h1 className="page-title flex items-center gap-2">
+            <Rocket className="w-6 h-6 text-brand-600" />
+            {tr('Find jobs')}
           </h1>
-          <p className="text-sm text-gray-400 mt-1">
-            Ask the assistant to scan company boards, import a posting, or score a job.
+          <p className="text-sm text-gray-600 mt-1">
+            {tr('Ask the assistant to scan company boards, import a posting, or score a job.')}
           </p>
         </div>
         <ResumeChip
@@ -315,11 +344,8 @@ export default function AutoApplyPage() {
       {/* Chat Panel */}
       <ChatPanel
         portals={portals}
-        hasResume={!!resume?.hasResume}
-        profile={profile}
         onJobsUpdated={() => { setHasInteracted(true); fetchJobs({ force: true }); fetchStats() }}
         onSearchQuery={(q) => { setHasInteracted(true); setSearch(q) }}
-        onProfileSaved={fetchProfile}
       />
 
       {/* Toolbar: tabs + search chip + inline stats */}
@@ -329,23 +355,35 @@ export default function AutoApplyPage() {
             <button
               key={t}
               onClick={() => { setHasInteracted(true); setTab(t) }}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium transition capitalize ${
-                tab === t ? 'bg-brand-600 text-white' : 'text-gray-400 hover:text-gray-200'
+              className={`px-3 py-1.5 rounded-md text-xs font-medium transition ${
+                tab === t ? 'bg-brand-600 text-white' : 'text-gray-600 hover:text-gray-800'
               }`}
             >
-              {t}
+              {tr(t === 'eligible' ? 'For you' : t === 'saved' ? 'Saved' : t === 'applied' ? 'Applied' : 'All')}
             </button>
           ))}
         </div>
 
+        {tab === 'eligible' && (
+          <label className="flex cursor-pointer items-center gap-2 text-sm font-bold text-gray-700">
+            <input
+              type="checkbox"
+              checked={fitOnly}
+              onChange={(e) => setFitOnly(e.target.checked)}
+              className="rounded border-gray-300 text-brand-600 focus:ring-brand-500"
+            />
+            {tr('Only jobs that fit me')}
+          </label>
+        )}
+
         {search && (
           <div className="flex items-center gap-1.5 text-xs bg-surface-card border border-surface-border rounded-lg px-2.5 py-1.5">
-            <Search className="w-3 h-3 text-brand-400" />
-            <span className="font-mono text-brand-300">{search}</span>
+            <Search className="w-3 h-3 text-brand-600" />
+            <span className="font-mono text-brand-700">{search}</span>
             <button
               onClick={() => setSearch('')}
-              className="text-gray-500 hover:text-gray-200 transition ml-0.5"
-              title="Clear search"
+              className="text-gray-500 hover:text-gray-800 transition ml-0.5"
+              title={tr('Clear search')}
             >
               <X className="w-3 h-3" />
             </button>
@@ -353,24 +391,46 @@ export default function AutoApplyPage() {
         )}
 
         <div className="ml-auto text-xs text-gray-500 flex items-center gap-3">
-          <span><span className="text-gray-300 font-medium">{stats?.total ?? 0}</span> jobs</span>
-          <span className="text-amber-400"><span className="font-medium">{applyStats?.saved ?? 0}</span> saved</span>
-          <span className="text-emerald-400"><span className="font-medium">{stats?.withVisa ?? 0}</span> visa</span>
-          <span className="text-blue-400"><span className="font-medium">{applyStats?.applied ?? 0}</span> applied</span>
+          <span><span className="text-gray-700 font-medium">{stats?.total ?? 0}</span> {tr('jobs')}</span>
+          <span className="text-amber-600"><span className="font-medium">{applyStats?.saved ?? 0}</span> {tr('saved')}</span>
+          <span className="text-emerald-600"><span className="font-medium">{stats?.withVisa ?? 0}</span> {tr('visa')}</span>
+          <span className="text-blue-600"><span className="font-medium">{applyStats?.applied ?? 0}</span> {tr('applied')}</span>
         </div>
       </div>
+
+      {notice && (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-2xl bg-mint-50 px-4 py-3 ring-2 ring-mint-100">
+          <CheckCircle2 className="h-5 w-5 shrink-0 text-mint-600" />
+          <p className="flex-1 text-sm font-bold text-gray-800">{notice}</p>
+          <Link href="/tracker" className="text-sm font-extrabold text-brand-600 hover:text-brand-700">{tr('Open Applications')}</Link>
+          <button onClick={() => setNotice(null)} className="text-gray-500 hover:text-gray-800" aria-label={tr('Dismiss')}><X className="h-4 w-4" /></button>
+        </div>
+      )}
+
+      {tab === 'eligible' && fitOnly && !loading && (
+        <p className="text-sm font-semibold text-gray-600">
+          {tn(total, '{n} job fits your resume, target role and experience, best match first.', '{n} jobs fit your resume, target role and experience, best match first.')}
+          {hidden > 0 && (
+            <>
+              {' '}{tr('{n} hidden (not a tech role, too senior, or few of your skills).', { n: hidden })}{' '}
+              <button onClick={() => setFitOnly(false)} className="font-extrabold text-brand-600 hover:text-brand-700">{tr('Show all')}</button>
+            </>
+          )}
+          {!resume?.hasResume && <> {tr('Upload your resume above for sharper matches.')}</>}
+        </p>
+      )}
 
       {/* Bulk actions */}
       {(tab === 'eligible' || tab === 'saved') && jobs.length > 0 && (
         <div className="flex items-center gap-3 bg-surface-card border border-surface-border rounded-lg px-4 py-2.5">
-          <label className="flex items-center gap-2 text-sm text-gray-400 cursor-pointer">
+          <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer">
             <input
               type="checkbox"
               checked={selectedJobs.size === jobs.length && jobs.length > 0}
               onChange={selectAll}
-              className="rounded border-gray-600 bg-surface-elevated text-brand-600 focus:ring-brand-500"
+              className="rounded border-gray-300 bg-surface-elevated text-brand-600 focus:ring-brand-500"
             />
-            Select all ({selectedJobs.size}/{jobs.length})
+            {tr('Select all')} ({selectedJobs.size}/{jobs.length})
           </label>
           <button
             onClick={handleBulkApply}
@@ -378,16 +438,16 @@ export default function AutoApplyPage() {
             className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-medium transition disabled:opacity-40"
           >
             {bulkApplying ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Rocket className="w-3.5 h-3.5" />}
-            Apply to {selectedJobs.size} jobs
+            {tr('Apply to {n} jobs', { n: selectedJobs.size })}
           </button>
-          <span className="text-xs text-gray-500 ml-auto">{total} total</span>
+          <span className="text-xs text-gray-500 ml-auto">{tr('{n} total', { n: total })}</span>
         </div>
       )}
 
       {/* Job list */}
       {loading ? (
         <div className="flex items-center justify-center py-20">
-          <Loader2 className="w-6 h-6 animate-spin text-brand-400" />
+          <Loader2 className="w-6 h-6 animate-spin text-brand-600" />
         </div>
       ) : jobs.length === 0 ? (
         <EmptyState hasInteracted={hasInteracted} tab={tab} />
@@ -432,22 +492,23 @@ export default function AutoApplyPage() {
 }
 
 function EmptyState({ hasInteracted, tab }: { hasInteracted: boolean; tab: Tab }) {
+  const { t } = useT()
   return (
     <div className="text-center py-16 text-gray-500">
-      <Bot className="w-10 h-10 mx-auto mb-3 opacity-40 text-brand-400" />
+      <Bot className="w-10 h-10 mx-auto mb-3 opacity-40 text-brand-600" />
       {!hasInteracted ? (
         <>
-          <p className="text-sm text-gray-300">Ready when you are.</p>
+          <p className="text-sm text-gray-700">{t('Ready when you are.')}</p>
           <p className="text-xs text-gray-500 mt-1">
-            Use the assistant above to scan company boards, import a URL, or switch tabs to see saved or applied jobs.
+            {t('Use the assistant above to scan company boards, import a URL, or switch tabs to see saved or applied jobs.')}
           </p>
         </>
       ) : tab === 'saved' ? (
-        <p>No saved jobs yet. Click the bookmark on any job to keep it here for later.</p>
+        <p>{t('No saved jobs yet. Click the bookmark on any job to keep it here for later.')}</p>
       ) : tab === 'applied' ? (
-        <p>You haven't marked any jobs applied yet.</p>
+        <p>{t('You haven’t marked any jobs applied yet.')}</p>
       ) : (
-        <p>No jobs match your current filter.</p>
+        <p>{t('No jobs match your current filter.')}</p>
       )}
     </div>
   )

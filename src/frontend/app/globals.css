@@ -1,64 +1,93 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
-  * {
-    box-sizing: border-box;
-  }
+  * { box-sizing: border-box; }
+  html { color-scheme: light; }
   body {
-    @apply bg-surface text-gray-100 font-sans antialiased;
+    @apply bg-surface text-gray-900 font-sans antialiased;
   }
-  ::-webkit-scrollbar {
-    @apply w-1.5;
-  }
-  ::-webkit-scrollbar-track {
-    @apply bg-surface;
-  }
-  ::-webkit-scrollbar-thumb {
-    @apply bg-surface-muted rounded-full;
+  h1, h2, h3 { @apply font-display text-balance; letter-spacing: -0.01em; }
+  ::selection { background: #ffc53d; color: #2a2136; }
+  :focus-visible { outline: 3px solid #9a76ff; outline-offset: 2px; border-radius: 10px; }
+  input, textarea { caret-color: #7c4dff; }
+  a { text-underline-offset: 3px; }
+  .tabular { font-variant-numeric: tabular-nums; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #e7dfd4; border-radius: 999px; border: 3px solid #fff8ee; }
+  ::-webkit-scrollbar-thumb:hover { background: #d3c8ba; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: .01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: .01ms !important;
+    }
   }
 }
 
 @layer components {
   .card {
-    @apply bg-surface-card border border-surface-border rounded-xl;
+    @apply bg-surface-card border-2 border-surface-border rounded-3xl;
   }
   .card-elevated {
-    @apply bg-surface-elevated border border-surface-border rounded-xl;
+    @apply bg-surface-elevated border-2 border-surface-border rounded-2xl;
+  }
+
+  /* Pressable buttons: a darker ledge underneath that the button sinks into. */
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 font-extrabold rounded-2xl px-5 py-2.5
+           tracking-wide shadow-ledge transition-[transform,box-shadow,background-color] duration-100
+           active:translate-y-[3px] active:shadow-none
+           disabled:opacity-50 disabled:cursor-not-allowed disabled:active:translate-y-0 disabled:active:shadow-ledge;
   }
   .btn-primary {
-    @apply bg-brand-600 hover:bg-brand-700 text-white font-medium px-4 py-2 rounded-lg
-           transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply btn bg-brand-500 hover:bg-brand-400 text-white;
+    --ledge: #4520a3;
   }
   .btn-secondary {
-    @apply bg-surface-elevated hover:bg-surface-muted text-gray-200 font-medium px-4 py-2 rounded-lg
-           border border-surface-border transition-colors duration-150;
+    @apply btn bg-white hover:bg-surface-elevated text-gray-800 border-2 border-surface-border;
+    --ledge: #ddd0bd;
+  }
+  .btn-mint {
+    @apply btn bg-mint-500 hover:bg-mint-400 text-white;
+    --ledge: #0f7d65;
+  }
+  .btn-coral {
+    @apply btn bg-coral-500 hover:bg-coral-400 text-white;
+    --ledge: #c23b2a;
   }
   .btn-ghost {
-    @apply hover:bg-surface-elevated text-gray-400 hover:text-gray-200 font-medium px-3 py-2 rounded-lg
-           transition-colors duration-150;
+    @apply inline-flex items-center gap-2 hover:bg-surface-elevated text-gray-600 hover:text-gray-900
+           font-bold px-3 py-2 rounded-xl transition-colors duration-150;
   }
+
   .input {
-    @apply bg-surface-elevated border border-surface-border rounded-lg px-3 py-2
-           text-gray-100 placeholder-gray-500 focus:outline-none focus:border-brand-500
-           focus:ring-1 focus:ring-brand-500 transition-colors w-full;
+    @apply bg-white border-2 border-surface-border rounded-2xl px-4 py-2.5
+           text-gray-900 placeholder-gray-500 focus:outline-none focus:border-brand-400
+           focus:ring-4 focus:ring-brand-100 transition-colors w-full;
   }
   .label {
-    @apply text-sm font-medium text-gray-400 mb-1 block;
+    @apply text-sm font-bold text-gray-700 mb-1.5 block;
   }
   .badge {
-    @apply inline-flex items-center px-2 py-0.5 rounded text-xs font-medium;
+    @apply inline-flex items-center px-2 py-0.5 rounded-lg text-xs font-bold;
   }
   .stat-card {
     @apply card p-5 flex flex-col gap-1;
   }
   .stat-value {
-    @apply text-2xl font-bold text-gray-100;
+    @apply font-display text-3xl font-semibold text-gray-900 tabular;
   }
   .stat-label {
-    @apply text-xs text-gray-500 uppercase tracking-wide;
+    @apply text-sm font-bold text-gray-500;
+  }
+  .page-title {
+    @apply font-display text-3xl font-semibold text-gray-900;
+  }
+  .page-sub {
+    @apply text-gray-600 mt-1;
   }
 }

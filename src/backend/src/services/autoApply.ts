@@ -1,5 +1,6 @@
 import { prisma } from '../lib/prisma'
 import { sendAutoApplyConfirmation } from './email'
+import { trackJob, untrackBookmark } from './tracker'
 
 // AutoApply.status — lowercase value the DB stores, per (userId, jobId) row.
 // Source of truth for everything user-specific (save / skip / apply / queued).
@@ -74,8 +75,11 @@ export async function toggleSaveForUser(userId: string, jobId: string) {
   const existing = await prisma.autoApply.findUnique({
     where: { jobId_userId: { jobId, userId } },
   })
+  // Already sent: saving again would not undo that.
+  if (existing?.status === 'applied') return 'applied'
   if (existing?.status === 'saved') {
     await prisma.autoApply.delete({ where: { id: existing.id } })
+    await untrackBookmark(userId, jobId)
     return 'eligible'
   }
   await prisma.autoApply.upsert({
@@ -83,6 +87,8 @@ export async function toggleSaveForUser(userId: string, jobId: string) {
     update: { status: 'saved', errorMessage: null },
     create: { userId, jobId, status: 'saved' },
   })
+  // Saved for later shows up in Applications as Bookmarked.
+  await trackJob(userId, jobId, 'BOOKMARKED')
   return 'saved'
 }
 
@@ -93,6 +99,7 @@ export async function skipForUser(userId: string, jobId: string) {
     update: { status: 'skipped', errorMessage: null },
     create: { userId, jobId, status: 'skipped' },
   })
+  await untrackBookmark(userId, jobId)
 }
 
 // Generate a tailored cover letter based on job + user profile
@@ -151,22 +158,19 @@ export async function queueAutoApply(
   const existing = await prisma.autoApply.findUnique({
     where: { jobId_userId: { jobId, userId } },
   })
-  if (existing) {
+  // Saved, skipped or a failed attempt can still be applied to.
+  if (existing && (existing.status === 'applied' || existing.status === 'queued')) {
     return { jobId, status: 'error', method: '', message: 'Already applied to this job' }
   }
 
   // Determine apply method based on source
   const method = getApplyMethod(job)
 
-  // Create the auto-apply record
-  const autoApply = await prisma.autoApply.create({
-    data: {
-      jobId,
-      userId,
-      status: 'queued',
-      method,
-      coverLetter,
-    },
+  // Create (or reuse) the auto-apply record
+  const autoApply = await prisma.autoApply.upsert({
+    where: { jobId_userId: { jobId, userId } },
+    update: { status: 'queued', method, coverLetter, errorMessage: null },
+    create: { jobId, userId, status: 'queued', method, coverLetter },
   })
 
   // Process the application
@@ -205,23 +209,8 @@ async function processApplication(
       // Note: we deliberately do NOT touch Job.autoApplyStatus here.
       // Per-user state lives on the AutoApply join table now.
 
-      // Also create an Application record in the tracker
-      await prisma.application.create({
-        data: {
-          userId: user.id,
-          jobTitle: job.title,
-          company: job.company,
-          location: job.location,
-          isRemote: job.isRemote,
-          jobUrl: job.applyUrl || job.sourceUrl,
-          salaryMin: job.salaryMin,
-          salaryMax: job.salaryMax,
-          currency: job.currency,
-          stage: 'APPLIED',
-          priority: job.visaSponsorship ? 'HIGH' : 'MEDIUM',
-          appliedAt: new Date(),
-        },
-      })
+      // Add it to the tracker as Applied, or move a bookmarked one forward.
+      await trackJob(user.id, job.id, 'APPLIED')
 
       // Send confirmation email
       try {

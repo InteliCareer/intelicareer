@@ -1,6 +1,9 @@
 import { Router, Request, Response } from 'express'
 import { prisma } from '../lib/prisma'
 import { requireAuth, AuthRequest } from '../middleware/auth'
+import { ROADMAPS, findRoadmap } from '../data/roadmaps'
+import { marketDemand } from '../services/skillSignals'
+import { catalogSkill } from '../services/skills'
 
 const router = Router()
 
@@ -152,6 +155,35 @@ router.get('/skill-gap', requireAuth, async (req: AuthRequest, res: Response) =>
   const coverageScore = totalJobs > 0 ? Math.round((strengths.length / result.length) * 100) : 0
 
   return res.json({ role, totalJobs, coverageScore, gaps, strengths, all: result })
+})
+
+// Skill gap for a technical area (frontend, backend, data-ml): the same
+// market numbers the roadmaps use, against every skill on your profile.
+router.get('/skill-gap/area', requireAuth, async (req: AuthRequest, res: Response) => {
+  const progress = await prisma.userProgress.findUnique({ where: { userId: req.userId! }, select: { activeRoadmap: true, paths: true } })
+  const technical = ROADMAPS.filter((r) => r.roles.length > 0)
+  const followed = [progress?.activeRoadmap, ...(progress?.paths ?? [])]
+  const roadmap = findRoadmap(String(req.query.area || '')) ?? technical.find((r) => followed.includes(r.slug)) ?? technical[0]
+  const [demand, mine] = await Promise.all([
+    marketDemand(roadmap),
+    prisma.userSkill.findMany({ where: { userId: req.userId! }, select: { skill: { select: { name: true } } } }),
+  ])
+  const have = new Set(mine.map((m) => m.skill.name))
+  const all = [...demand.pct.entries()]
+    .filter(([, pct]) => pct > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 20)
+    .map(([skill, demandPct]) => ({ skill, category: catalogSkill(skill)?.category ?? 'OTHER', demandPct, hasSkill: have.has(skill) }))
+  const strengths = all.filter((s) => s.hasSkill)
+  return res.json({
+    area: roadmap.slug,
+    areas: technical.map((r) => ({ slug: r.slug, title: r.title })),
+    totalJobs: demand.jobs,
+    coverageScore: all.length ? Math.round((strengths.length / all.length) * 100) : 0,
+    gaps: all.filter((s) => !s.hasSkill),
+    strengths,
+    all,
+  })
 })
 
 export default router

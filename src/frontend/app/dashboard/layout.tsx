@@ -1,14 +1,29 @@
 'use client'
 
 import { useEffect } from 'react'
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { useAuthStore } from '@/store/auth'
 import { userApi } from '@/lib/api'
+import { useProgress } from '@/lib/progress'
 import Sidebar from '@/components/layout/Sidebar'
+import TopBar from '@/components/progress/TopBar'
+import Celebrate from '@/components/progress/Celebrate'
+import MobileNav from '@/components/layout/MobileNav'
+import { useQuery } from '@tanstack/react-query'
+import { useLocaleStore, type Locale } from '@/lib/i18n'
 
-export default function DashboardLayout({ children }: { children: React.ReactNode }) {
+// Shared shell for every signed-in page (other routes re-export this layout).
+export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
-  const { isAuthenticated, login, setUser } = useAuthStore()
+  const pathname = usePathname()
+  const { isAuthenticated, setUser } = useAuthStore()
+  const { data: progress } = useProgress()
+  const setLocale = useLocaleStore((s) => s.setLocale)
+
+  // The language saved on the profile wins over this device's last choice.
+  const { data: me } = useQuery({ queryKey: ['user-profile'], queryFn: () => userApi.me().then((r) => r.data) })
+  const savedLocale = me?.profile?.locale as Locale | undefined
+  useEffect(() => { if (savedLocale) setLocale(savedLocale) }, [savedLocale, setLocale])
 
   useEffect(() => {
     const token = localStorage.getItem('accessToken')
@@ -16,25 +31,27 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       router.replace('/login')
       return
     }
-
-    // Rehydrate user on refresh
     if (!isAuthenticated) {
       userApi.me()
-        .then(({ data }) => {
-          setUser(data)
-        })
-        .catch(() => {
-          router.replace('/login')
-        })
+        .then(({ data }) => setUser(data))
+        .catch(() => router.replace('/login'))
     }
-  }, [isAuthenticated, router, setUser, login])
+  }, [isAuthenticated, router, setUser])
+
+  // New accounts build their plan first.
+  useEffect(() => {
+    if (progress && !progress.onboarded) router.replace('/onboarding')
+  }, [progress, router, pathname])
 
   return (
     <div className="flex h-screen overflow-hidden bg-surface">
       <Sidebar />
       <main className="flex-1 overflow-y-auto">
+        <TopBar />
         {children}
       </main>
+      <MobileNav />
+      <Celebrate />
     </div>
   )
 }

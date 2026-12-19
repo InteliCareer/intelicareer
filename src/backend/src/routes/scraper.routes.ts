@@ -7,11 +7,23 @@ import { sendNewJobsDigest } from '../services/email'
 import { PORTALS, scanPortals } from '../services/portals'
 import { evaluateJob } from '../services/evaluation'
 import { importJobFromUrl } from '../services/importUrl'
+import { loadMatchProfile, matchJob, type JobMatch } from '../services/jobMatch'
 import {
   attachUserStatus, getJobIdsForUserStatus, getEligibleJobIdFilter,
 } from '../services/autoApply'
 
 const router = Router()
+
+const FILLER = new Set([
+  'i', 'im', 'me', 'my', 'a', 'an', 'the', 'and', 'or', 'in', 'at', 'on', 'for', 'to', 'of', 'with', 'from', 'as',
+  'find', 'search', 'show', 'get', 'give', 'look', 'looking', 'want', 'need', 'like', 'some', 'any', 'all', 'please',
+  'job', 'jobs', 'role', 'roles', 'position', 'positions', 'opening', 'openings', 'vacancy', 'vacancies', 'work',
+  'vaga', 'vagas', 'emprego', 'empregos', 'de', 'em', 'para', 'quero', 'procuro', 'uma', 'um', 'que', 'com',
+])
+
+function searchTerms(q: string) {
+  return q.toLowerCase().split(/[^a-z0-9+#.\-áéíóúâêôãõç]+/i).filter((w) => w.length > 1 && !FILLER.has(w)).slice(0, 6)
+}
 
 // GET /api/scraper/portals — list the predefined company portals
 router.get('/portals', requireAuth, async (_req: AuthRequest, res: Response) => {
@@ -87,7 +99,7 @@ router.post('/run', requireAuth, async (req: AuthRequest, res: Response) => {
 router.get('/jobs', requireAuth, async (req: AuthRequest, res: Response) => {
   const {
     search, source, remote, visa, status, workMode, location, currency,
-    limit: limitStr, offset: offsetStr, sort,
+    limit: limitStr, offset: offsetStr, sort, match,
   } = req.query
 
   const limit = Math.min(parseInt((limitStr as string) || '50', 10), 100)
@@ -96,12 +108,21 @@ router.get('/jobs', requireAuth, async (req: AuthRequest, res: Response) => {
   const where: Prisma.JobWhereInput = {}
 
   if (search) {
-    where.OR = [
-      { title:       { contains: search as string, mode: 'insensitive' } },
-      { company:     { contains: search as string, mode: 'insensitive' } },
-      { description: { contains: search as string, mode: 'insensitive' } },
-      { tags:        { contains: search as string, mode: 'insensitive' } },
-    ]
+    // A sentence from the assistant ("find me remote backend jobs in
+    // Europe") becomes its meaningful words, and a job must match each one
+    // somewhere: title, company, description or tags.
+    const terms = searchTerms(String(search))
+    if (terms.length) {
+      where.AND = terms.map((term) => ({
+        OR: [
+          { title:       { contains: term, mode: 'insensitive' as const } },
+          { company:     { contains: term, mode: 'insensitive' as const } },
+          { description: { contains: term, mode: 'insensitive' as const } },
+          { tags:        { contains: term, mode: 'insensitive' as const } },
+          { location:    { contains: term, mode: 'insensitive' as const } },
+        ],
+      }))
+    }
   }
   if (location) where.location = { contains: location as string, mode: 'insensitive' }
   if (workMode === 'remote') {
@@ -137,18 +158,56 @@ router.get('/jobs', requireAuth, async (req: AuthRequest, res: Response) => {
     where.autoApplyStatus = { not: 'NOT_ELIGIBLE' }
   }
 
+  const me = await loadMatchProfile(userId)
+  const withSkills = { jobSkills: { select: { skill: { select: { name: true } } } } }
+  const scoreOf = (j: { title: string; description: string | null; isRemote: boolean; location: string | null; skillsTaggedAt: Date | null; jobSkills: { skill: { name: string } }[] }) =>
+    matchJob({ ...j, skills: j.skillsTaggedAt ? j.jobSkills.map((js) => js.skill.name) : undefined }, me)
+
+  // "For you": score every job the filters leave, drop the ones that are not
+  // a fit, best match first. The job count stays small enough (thousands)
+  // to score in memory.
+  if (match === 'true') {
+    const candidates = await prisma.job.findMany({
+      where,
+      select: { id: true, title: true, description: true, isRemote: true, location: true, postedAt: true, skillsTaggedAt: true, ...withSkills },
+    })
+    const scored = candidates
+      .map((j) => ({ id: j.id, postedAt: j.postedAt, match: scoreOf(j) }))
+    const fits = scored
+      .filter((j) => j.match.fit !== 'no')
+      .sort((a, b) => b.match.score - a.match.score || b.postedAt.getTime() - a.postedAt.getTime())
+    const page = fits.slice(offset, offset + limit)
+    const rows = await prisma.job.findMany({ where: { id: { in: page.map((p) => p.id) } } })
+    const byId = new Map(rows.map((r) => [r.id, r]))
+    const matches = new Map<string, JobMatch>(page.map((p) => [p.id, p.match]))
+    const ordered = page.map((p) => byId.get(p.id)!).filter(Boolean)
+    const decorated = await attachUserStatus(ordered, userId)
+    return res.json({
+      jobs: decorated.map((j) => ({ ...j, match: matches.get(j.id) })),
+      total: fits.length,
+      hidden: scored.length - fits.length,
+      limit,
+      offset,
+    })
+  }
+
   const orderBy: Prisma.JobOrderByWithRelationInput =
     sort === 'salary'  ? { salaryMax: 'desc' } :
     sort === 'company' ? { company: 'asc' } :
                          { scrapedAt: 'desc' }
 
   const [jobs, total] = await Promise.all([
-    prisma.job.findMany({ where, orderBy, skip: offset, take: limit }),
+    prisma.job.findMany({ where, orderBy, skip: offset, take: limit, include: withSkills }),
     prisma.job.count({ where }),
   ])
 
   const decorated = await attachUserStatus(jobs, userId)
-  return res.json({ jobs: decorated, total, limit, offset })
+  return res.json({
+    jobs: decorated.map(({ jobSkills, ...j }) => ({ ...j, match: scoreOf({ ...j, jobSkills }) })),
+    total,
+    limit,
+    offset,
+  })
 })
 
 // GET /api/scraper/stats — Scraping statistics

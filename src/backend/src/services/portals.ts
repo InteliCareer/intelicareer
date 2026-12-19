@@ -4,6 +4,7 @@
 // Playwright or an agent loop.
 
 import { prisma } from '../lib/prisma'
+import { tagJobSkills } from './skillSignals'
 
 export type ATS = 'greenhouse' | 'lever' | 'ashby'
 
@@ -157,7 +158,7 @@ async function upsertPortalJobs(raws: RawPortalJob[]): Promise<number> {
   let inserted = 0
   for (const j of raws) {
     try {
-      await prisma.job.upsert({
+      const saved = await prisma.job.upsert({
         where: { externalId: j.externalId },
         update: {
           title: j.title,
@@ -182,6 +183,7 @@ async function upsertPortalJobs(raws: RawPortalJob[]): Promise<number> {
           autoApplyStatus: 'ELIGIBLE',
         },
       })
+      await tagJobSkills(saved)
       inserted++
     } catch {
       /* duplicate / constraint — skip */
@@ -284,7 +286,7 @@ export async function fetchSinglePortalJob(
 }
 
 export async function upsertImportedJob(raw: RawPortalJob) {
-  return prisma.job.upsert({
+  const job = await prisma.job.upsert({
     where: { externalId: raw.externalId },
     update: {
       title: raw.title,
@@ -309,4 +311,6 @@ export async function upsertImportedJob(raw: RawPortalJob) {
       autoApplyStatus: 'ELIGIBLE',
     },
   })
+  await tagJobSkills(job)
+  return job
 }

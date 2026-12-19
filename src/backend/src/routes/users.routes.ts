@@ -15,6 +15,7 @@ const profileSchema = z.object({
   bio: z.string().optional(),
   linkedinUrl: z.string().url().optional().or(z.literal('')),
   githubUrl: z.string().url().optional().or(z.literal('')),
+  locale: z.enum(['en', 'pt-BR']).optional(),
 })
 
 router.get('/me', async (req: AuthRequest, res: Response) => {

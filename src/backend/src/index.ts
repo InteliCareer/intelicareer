@@ -11,7 +11,12 @@ import marketRoutes from './routes/market.routes'
 import scraperRoutes from './routes/scraper.routes'
 import autoApplyRoutes from './routes/autoApply.routes'
 import resumeRoutes from './routes/resume.routes'
-``
+import progressRoutes from './routes/progress.routes'
+import roadmapRoutes from './routes/roadmaps.routes'
+import alertRoutes from './routes/alerts.routes'
+import { startAlertScheduler } from './services/alerts'
+import { backfillJobSkills, clearMarketCache } from './services/skillSignals'
+
 const app = express()
 const PORT = process.env.PORT || 3001
 
@@ -59,6 +64,10 @@ const globalLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests. Please try again later.' },
+  // On localhost every tab, reload and test run shares one IP, and the app
+  // makes several calls per page: in development this locked people out of
+  // their own machine. Production keeps the limit.
+  skip: () => process.env.NODE_ENV !== 'production',
 })
 
 const authLimiter = rateLimit({
@@ -67,6 +76,9 @@ const authLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many auth attempts. Please wait 15 minutes.' },
+  // Only failed attempts count: signing in successfully a few times is not
+  // an attack.
+  skipSuccessfulRequests: true,
   keyGenerator: (req) => {
     const forwarded = req.headers['x-forwarded-for']
     if (typeof forwarded === 'string') return forwarded.split(',')[0].trim()
@@ -102,6 +114,9 @@ app.use('/api/market', marketRoutes)
 app.use('/api/scraper', scraperRoutes)
 app.use('/api/auto-apply', autoApplyRoutes)
 app.use('/api/resume', resumeRoutes)
+app.use('/api/progress', progressRoutes)
+app.use('/api/roadmaps', roadmapRoutes)
+app.use('/api/alerts', alertRoutes)
 
 // ── 404 ─────────────────────────────────────────────────────────
 app.use((_req, res) => {
@@ -117,6 +132,17 @@ app.use((err: Error, _req: express.Request, res: express.Response, _next: expres
 
 app.listen(PORT, () => {
   console.log(`InteliCareer API running on http://localhost:${PORT}`)
+  startAlertScheduler()
+  // Tag skills on jobs stored before skill detection existed. Runs in the
+  // background; the API is usable meanwhile.
+  backfillJobSkills()
+    .then((n) => {
+      if (n > 0) {
+        clearMarketCache()
+        console.log(`[skills] tagged ${n} jobs`)
+      }
+    })
+    .catch((err) => console.error('[skills] backfill failed', err))
 })
 
 export default app

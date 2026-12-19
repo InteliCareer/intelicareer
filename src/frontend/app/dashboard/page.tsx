@@ -1,260 +1,212 @@
 'use client'
 
+import Link from 'next/link'
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { appsApi, marketApi, autoApplyApi } from '@/lib/api'
-import { STAGE_DOT, STAGE_LABELS, formatSalary } from '@/lib/utils'
-import { Briefcase, Zap, TrendingUp, Target, ArrowUpRight, Clock, Bookmark, Rocket } from 'lucide-react'
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts'
+import { ArrowRight, ChevronRight, Combine, Plus, Target } from 'lucide-react'
+import { appsApi } from '@/lib/api'
+import { useAuthStore } from '@/store/auth'
+import {
+  CROSSOVER, currentNode, findTopic, topicKey, useProgress, useRoadmap, useRoadmaps, useSetPaths, ROADMAP_COLORS,
+  type Progress, type Roadmap, type RoadmapNode,
+} from '@/lib/progress'
+import PersonalBar from '@/components/roadmap/PersonalBar'
+import { rich, useT, type Vars } from '@/lib/i18n'
+import { cn } from '@/lib/utils'
+import { PipSays, type PipMood } from '@/components/mascot/Pip'
+import PathView from '@/components/roadmap/PathView'
+import NodeDrawer from '@/components/roadmap/NodeDrawer'
+import Flame from '@/components/progress/Flame'
+import WeekStrip from '@/components/progress/WeekStrip'
+import QuestList from '@/components/progress/QuestList'
 
-const CHART_COLORS = ['#8b5cf6', '#7c3aed', '#6d28d9', '#5b21b6', '#4c1d95']
+const PIPELINE = [
+  { stage: 'APPLIED', label: 'Applied' },
+  { stage: 'SCREENING', label: 'Screening' },
+  { stage: 'INTERVIEWING', label: 'Interviews' },
+  { stage: 'OFFER', label: 'Offers' },
+]
 
-export default function DashboardPage() {
+function greeting() {
+  const h = new Date().getHours()
+  return h < 12 ? 'Good morning, {name}' : h < 18 ? 'Good afternoon, {name}' : 'Good evening, {name}'
+}
+
+type T = (s: string, vars?: Vars) => string
+
+function pipLine(t: T, p: Progress, name: string, roadmap: Roadmap | undefined, next: RoadmapNode | undefined): [PipMood, React.ReactNode] {
+  if (roadmap && !next) return ['cheer', rich(t('You finished the whole <b>{title}</b> roadmap. Pick a new one below.', { title: t(roadmap.title) }))]
+  if (p.streakAtRisk) return ['sleepy', rich(t('Your <b>{n}-day streak</b> ends at midnight. One small step keeps it going.', { n: p.streak }))]
+  if (p.todayXp >= p.dailyGoal) return ['cheer', t('Daily goal done! Anything more today is a bonus.')]
+  if (p.xp === 0 && next) return ['happy', rich(t('Welcome, {name}! Your first step is <b>{title}</b>. Tap the star to start.', { name, title: t(next.title) }))]
+  if (next) return ['happy', rich(t('Next up: <b>{title}</b>. {n} XP to your daily goal.', { title: t(next.title), n: p.dailyGoal - p.todayXp }))]
+  return ['thinking', t('Let’s pick a roadmap for you.')]
+}
+
+export default function HomePage() {
+  const { user } = useAuthStore()
+  const { t, tn, td } = useT()
+  const { data: progress } = useProgress()
+  const { data: roadmaps } = useRoadmaps()
+  const activeSlug = progress?.activeRoadmap ?? 'job-search'
+  const { data: roadmap } = useRoadmap(progress ? activeSlug : null)
+  // Keyed by topic so the drawer follows a stack switch and fresh status.
+  const [open, setOpen] = useState<string | null>(null)
+
+  const setPaths = useSetPaths()
+  // Home shows the roadmaps the user follows, and their crossover.
+  const followed = (roadmaps ?? []).filter((r) => progress?.paths.includes(r.slug))
+
   const { data: stats } = useQuery({
     queryKey: ['app-stats'],
     queryFn: () => appsApi.stats().then((r) => r.data),
   })
 
-  const { data: apps } = useQuery({
-    queryKey: ['applications'],
-    queryFn: () => appsApi.list().then((r) => r.data),
-  })
+  const opened = open ? findTopic(roadmap, open) : null
 
-  const { data: topSkills } = useQuery({
-    queryKey: ['top-skills-overview'],
-    queryFn: () => marketApi.topSkills('Backend Engineer', 30).then((r) => r.data),
-  })
+  if (!progress) return <div className="p-8 text-gray-500">{t('Loading your path…')}</div>
 
-  const { data: autoStats } = useQuery({
-    queryKey: ['auto-apply-stats'],
-    queryFn: () => autoApplyApi.stats().then((r) => r.data),
-  })
-
-  const activeApps = apps?.filter((a: { stage: string }) =>
-    ['APPLIED', 'SCREENING', 'INTERVIEWING', 'OFFER'].includes(a.stage)
-  ) ?? []
-
-  const stageData = stats
-    ? Object.entries(stats.byStage)
-        .filter(([, count]) => (count as number) > 0)
-        .map(([stage, count]) => ({ stage: STAGE_LABELS[stage] || stage, count }))
-    : []
+  const next = currentNode(roadmap)
+  const firstName = (user?.name ?? '').split(' ')[0] || t('friend')
+  const [mood, line] = pipLine(t, progress, firstName, roadmap, next?.node)
 
   return (
-    <div className="p-6 space-y-6">
-      {/* Header */}
-      <div>
-        <h1 className="text-xl font-bold text-gray-100">Overview</h1>
-        <p className="text-gray-500 text-sm mt-0.5">Your career at a glance</p>
-      </div>
+    <div className="mx-auto flex max-w-6xl gap-10 px-4 pb-28 pt-6 sm:px-8 sm:pt-8">
+      <div className="min-w-0 flex-1">
+        <h1 className="page-title">{t(greeting(), { name: firstName })}</h1>
+        <PipSays mood={mood} className="mt-5">{line}</PipSays>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          label="Total Applications"
-          value={stats?.total ?? 0}
-          icon={<Briefcase className="w-4 h-4" />}
-          color="brand"
-        />
-        <StatCard
-          label="Active Pipeline"
-          value={activeApps.length}
-          icon={<Target className="w-4 h-4" />}
-          color="violet"
-        />
-        <StatCard
-          label="Interviews"
-          value={stats?.byStage?.INTERVIEWING ?? 0}
-          icon={<TrendingUp className="w-4 h-4" />}
-          color="emerald"
-        />
-        <StatCard
-          label="Offers"
-          value={stats?.byStage?.OFFER ?? 0}
-          icon={<Zap className="w-4 h-4" />}
-          color="yellow"
-        />
-      </div>
-
-      {/* Auto Apply roll-up */}
-      <div className="grid grid-cols-2 lg:grid-cols-2 gap-4">
-        <StatCard
-          label="Saved for later"
-          value={autoStats?.saved ?? 0}
-          icon={<Bookmark className="w-4 h-4" />}
-          color="yellow"
-        />
-        <StatCard
-          label="Auto-Applied"
-          value={autoStats?.applied ?? 0}
-          icon={<Rocket className="w-4 h-4" />}
-          color="emerald"
-        />
-      </div>
-
-      {/* Charts row */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Pipeline distribution */}
-        <div className="card p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-sm font-semibold text-gray-300">Pipeline Breakdown</h2>
-            <span className="text-xs text-gray-500">{stats?.total ?? 0} total</span>
-          </div>
-          {stageData.length > 0 ? (
-            <ResponsiveContainer width="100%" height={200}>
-              <BarChart data={stageData} barSize={22}>
-                <XAxis
-                  dataKey="stage"
-                  tick={{ fontSize: 11, fill: '#6b7280' }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis hide />
-                <Tooltip
-                  contentStyle={{
-                    background: '#1e2535',
-                    border: '1px solid #2a3347',
-                    borderRadius: 8,
-                    fontSize: 12,
-                  }}
-                  cursor={{ fill: '#2a3347' }}
-                />
-                <Bar dataKey="count" radius={[4, 4, 0, 0]}>
-                  {stageData.map((_, i) => (
-                    <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          ) : (
-            <EmptyState message="No applications yet. Start tracking!" />
-          )}
-        </div>
-
-        {/* Top market skills */}
-        <div className="card p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-sm font-semibold text-gray-300">Top Market Skills</h2>
-            <span className="text-xs text-gray-500 bg-surface-elevated px-2 py-0.5 rounded">Backend · 30d</span>
-          </div>
-          {topSkills && topSkills.length > 0 ? (
-            <div className="space-y-2">
-              {topSkills.slice(0, 7).map((s: { skill: string; count: number }, i: number) => (
-                <div key={i} className="flex items-center gap-3">
-                  <div className="w-20 text-xs text-gray-400 truncate shrink-0">{s.skill}</div>
-                  <div className="flex-1 bg-surface-elevated rounded-full h-1.5">
-                    <div
-                      className="bg-brand-500 h-1.5 rounded-full"
-                      style={{ width: `${(s.count / (topSkills[0]?.count || 1)) * 100}%` }}
-                    />
-                  </div>
-                  <div className="text-xs text-gray-500 w-6 text-right">{s.count}</div>
-                </div>
-              ))}
+        {next && roadmap && (
+          <button
+            onClick={() => setOpen(topicKey(next.node))}
+            className="group mt-6 flex w-full flex-col items-stretch gap-4 rounded-3xl sm:flex-row sm:items-center sm:gap-5 border-2 border-surface-border bg-white p-5 text-left transition-colors hover:border-brand-200"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-extrabold text-gray-500">{next.section.origin ? `${t(next.section.origin.title)} · ` : roadmap.paths ? '' : `${t(roadmap.title)} · `}{t(next.section.title)}</div>
+              <div className="mt-1 font-display text-2xl font-semibold text-gray-900">{t(next.node.title)}</div>
+              <p className="mt-1 line-clamp-2 text-gray-600">{next.node.summary}</p>
+              {next.node.reason && (
+                <p className="mt-2 flex items-center gap-1.5 text-sm font-extrabold text-coral-700">
+                  <Target className="h-4 w-4" /> {td(next.node.reason)}
+                </p>
+              )}
             </div>
+            <span className="btn-primary shrink-0 justify-center">
+              {next.node.status === 'IN_PROGRESS' ? t('Continue') : t('Start')} · +{next.node.xp} XP
+            </span>
+          </button>
+        )}
+
+        {roadmaps && (
+          <div className="mt-8 flex flex-wrap items-center gap-2" role="group" aria-label={t('Choose your path')}>
+            {followed.length >= 2 && (
+              <button
+                onClick={() => activeSlug !== CROSSOVER && setPaths.mutate({ activeRoadmap: CROSSOVER })}
+                aria-pressed={activeSlug === CROSSOVER}
+                className={cn(
+                  'flex items-center gap-2 rounded-2xl border-2 px-3.5 py-2 text-sm font-extrabold transition-colors',
+                  activeSlug === CROSSOVER ? 'border-brand-300 bg-brand-50 text-brand-700' : 'border-surface-border bg-white text-gray-600 hover:text-gray-900',
+                )}
+              >
+                <Combine className="h-4 w-4" /> {t('Crossover')}
+              </button>
+            )}
+            {followed.map((r) => {
+              const active = r.slug === activeSlug
+              return (
+                <button
+                  key={r.slug}
+                  onClick={() => !active && setPaths.mutate({ activeRoadmap: r.slug })}
+                  aria-pressed={active}
+                  className={cn(
+                    'flex items-center gap-2 rounded-2xl border-2 px-3.5 py-2 text-sm font-extrabold transition-colors',
+                    active ? 'border-brand-300 bg-brand-50 text-brand-700' : 'border-surface-border bg-white text-gray-600 hover:text-gray-900',
+                  )}
+                >
+                  <span className={cn('h-2.5 w-2.5 rounded-full', ROADMAP_COLORS[r.color].bg)} />
+                  {t(r.title)}
+                  <span className="font-bold text-gray-500 tabular">{r.done}/{r.total}</span>
+                </button>
+              )
+            })}
+            <Link href="/roadmaps" className="flex items-center gap-1.5 rounded-2xl border-2 border-dashed border-brand-300 px-3.5 py-2 text-sm font-extrabold text-brand-700 hover:bg-brand-50">
+              <Plus className="h-4 w-4" /> {t('Add a path')}
+            </Link>
+            <Link href={`/roadmaps/${activeSlug}`} className="btn-ghost text-sm sm:ml-auto">
+              {t('See as roadmap')} <ChevronRight className="h-4 w-4" />
+            </Link>
+          </div>
+        )}
+
+        <div className="mt-8">
+          {roadmap ? (
+            <>
+              <PersonalBar roadmap={roadmap} className="mb-8" />
+              <PathView roadmap={roadmap} onOpen={(_, node) => setOpen(topicKey(node))} />
+            </>
           ) : (
-            <EmptyState message="Loading market data..." />
+            <div className="h-64 animate-pulse rounded-3xl bg-surface-elevated" />
           )}
         </div>
       </div>
 
-      {/* Recent applications */}
-      <div className="card p-5">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-sm font-semibold text-gray-300">Recent Applications</h2>
-          <a href="/tracker" className="text-xs text-brand-400 hover:text-brand-300 flex items-center gap-1">
-            View all <ArrowUpRight className="w-3 h-3" />
-          </a>
-        </div>
-        {apps && apps.length > 0 ? (
-          <div className="space-y-2">
-            {apps.slice(0, 6).map((app: {
-              id: string
-              jobTitle: string
-              company: string
-              stage: string
-              isRemote: boolean
-              salaryMin?: number
-              salaryMax?: number
-              currency?: string
-              createdAt: string
-            }) => (
-              <div
-                key={app.id}
-                className="flex items-center gap-3 p-3 rounded-lg hover:bg-surface-elevated transition-colors group"
-              >
-                <div
-                  className={`w-2 h-2 rounded-full shrink-0 ${STAGE_DOT[app.stage] || 'bg-gray-500'}`}
-                />
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium text-gray-200 truncate">{app.jobTitle}</span>
-                    {app.isRemote && (
-                      <span className="text-[10px] bg-emerald-900/40 text-emerald-400 border border-emerald-800/40 px-1.5 py-0.5 rounded shrink-0">
-                        Remote
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-xs text-gray-500 mt-0.5 flex items-center gap-2">
-                    <span>{app.company}</span>
-                    {formatSalary(app.salaryMin, app.salaryMax, app.currency) && (
-                      <>
-                        <span>·</span>
-                        <span>{formatSalary(app.salaryMin, app.salaryMax, app.currency)}</span>
-                      </>
-                    )}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-xs text-gray-500 hidden group-hover:flex items-center gap-1">
-                    <Clock className="w-3 h-3" />
-                    {new Date(app.createdAt).toLocaleDateString()}
-                  </span>
-                  <span
-                    className={`text-[11px] px-2 py-0.5 rounded font-medium ${
-                      STAGE_DOT[app.stage]?.replace('bg-', 'text-').replace('-400', '-300') || 'text-gray-400'
-                    } bg-surface-elevated`}
-                  >
-                    {STAGE_LABELS[app.stage]}
-                  </span>
-                </div>
-              </div>
-            ))}
+      <aside className="sticky top-24 hidden w-[340px] shrink-0 space-y-5 self-start lg:block">
+        <section id="streak" className="card p-5">
+          <div className="flex items-center gap-3">
+            <Flame lit={progress.activeToday} size={40} className={cn(progress.activeToday && 'animate-flicker')} />
+            <div>
+              <h2 className="text-2xl font-semibold text-gray-900 tabular">
+                {tn(progress.streak, '{n} day', '{n} days')}
+              </h2>
+              <p className="text-sm font-bold text-gray-500">
+                {progress.activeToday
+                  ? t('Streak lit for today')
+                  : progress.streakAtRisk ? t('Do one thing today to keep it') : t('Do one thing today to start one')}
+              </p>
+            </div>
           </div>
-        ) : (
-          <EmptyState message="No applications yet. Add your first one in the Tracker!" />
-        )}
-      </div>
-    </div>
-  )
-}
+          <div className="mt-5"><WeekStrip week={progress.week} /></div>
+          {progress.longestStreak > 0 && (
+            <p className="mt-4 text-sm font-semibold text-gray-500">{tn(progress.longestStreak, 'Longest streak: {n} day', 'Longest streak: {n} days')}</p>
+          )}
+        </section>
 
-function StatCard({
-  label, value, icon, color,
-}: {
-  label: string
-  value: number
-  icon: React.ReactNode
-  color: string
-}) {
-  const colorMap: Record<string, string> = {
-    brand:   'text-brand-400 bg-brand-900/30',
-    violet:  'text-violet-400 bg-violet-900/30',
-    emerald: 'text-emerald-400 bg-emerald-900/30',
-    yellow:  'text-yellow-400 bg-yellow-900/30',
-  }
-  return (
-    <div className="stat-card">
-      <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${colorMap[color]}`}>
-        {icon}
-      </div>
-      <div className="stat-value mt-2">{value}</div>
-      <div className="stat-label">{label}</div>
-    </div>
-  )
-}
+        <section className="card p-5">
+          <h2 className="text-xl font-semibold text-gray-900">{t('Daily quests')}</h2>
+          <div className="mt-4"><QuestList quests={progress.quests} /></div>
+        </section>
 
-function EmptyState({ message }: { message: string }) {
-  return (
-    <div className="flex items-center justify-center h-24 text-gray-500 text-sm">{message}</div>
+        <section className="card p-5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xl font-semibold text-gray-900">{t('Your pipeline')}</h2>
+            <Link href="/tracker" className="text-sm font-extrabold text-brand-600 hover:text-brand-700">{t('Open')}</Link>
+          </div>
+          <ol className="mt-4 flex items-center">
+            {PIPELINE.map((s, idx) => {
+              const n = stats?.byStage?.[s.stage] ?? 0
+              return (
+                <li key={s.stage} className="flex flex-1 items-center">
+                  <div className="flex flex-1 flex-col items-center">
+                    <span className={cn(
+                      'grid h-11 w-11 place-items-center rounded-full font-display text-lg font-semibold tabular',
+                      n > 0 ? 'bg-brand-500 text-white' : 'bg-surface-elevated text-gray-500 ring-2 ring-surface-border',
+                    )}>{n}</span>
+                    <span className="mt-1.5 text-xs font-extrabold text-gray-600">{t(s.label)}</span>
+                  </div>
+                  {idx < PIPELINE.length - 1 && <ArrowRight className="mb-5 h-4 w-4 shrink-0 text-gray-300" />}
+                </li>
+              )
+            })}
+          </ol>
+          <p className="mt-4 text-sm font-semibold text-gray-600">
+            {t('Every stage an application reaches earns XP, up to 100 for an accepted offer.')}
+          </p>
+        </section>
+      </aside>
+
+      {opened && roadmap && (
+        <NodeDrawer roadmap={roadmap} section={opened.section} node={opened.node} onClose={() => setOpen(null)} />
+      )}
+    </div>
   )
 }
