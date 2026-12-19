@@ -2,8 +2,16 @@ import axios from 'axios'
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001'
 
+// Opened through a tunnel (ngrok) or from another device while the API runs
+// on this machine's localhost: the visitor's browser cannot reach that
+// localhost, so requests go through the Next.js proxy route instead
+// (next.config.js rewrites /api/backend/* to the API).
+const isLocalApi = /\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(API_URL)
+const onLocalhost = typeof window === 'undefined' || /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname)
+export const API_BASE = isLocalApi && !onLocalhost ? '/api/backend' : `${API_URL}/api`
+
 export const api = axios.create({
-  baseURL: `${API_URL}/api`,
+  baseURL: API_BASE,
   headers: { 'Content-Type': 'application/json' },
 })
 
@@ -26,7 +34,7 @@ api.interceptors.response.use(
       try {
         const refreshToken = localStorage.getItem('refreshToken')
         if (!refreshToken) throw new Error('No refresh token')
-        const { data } = await axios.post(`${API_URL}/api/auth/refresh`, { refreshToken })
+        const { data } = await axios.post(`${API_BASE}/auth/refresh`, { refreshToken })
         localStorage.setItem('accessToken', data.accessToken)
         localStorage.setItem('refreshToken', data.refreshToken)
         originalRequest.headers.Authorization = `Bearer ${data.accessToken}`

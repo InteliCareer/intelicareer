@@ -36,8 +36,10 @@ const allowedOrigins = [
 ]
 // In dev, accept any http://localhost:* origin so we can run the Next.js dev
 // server on alternate ports without re-deploying the API.
+// ngrok tunnels are accepted too, for sharing a dev build.
 const isLocalDevOrigin = (origin: string) =>
-  process.env.NODE_ENV !== 'production' && /^http:\/\/localhost:\d+$/.test(origin)
+  process.env.NODE_ENV !== 'production' &&
+  (/^http:\/\/localhost:\d+$/.test(origin) || /^https:\/\/[a-z0-9-]+\.ngrok(-free)?\.(app|dev|io)$/.test(origin))
 
 app.use(cors({
   origin: (origin, callback) => {

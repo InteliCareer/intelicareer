@@ -78,3 +78,6 @@ temp/
 
 # Uploads (resumes contain PII)
 uploads/
+
+# Design review captures (local only)
+.impeccable/review/
