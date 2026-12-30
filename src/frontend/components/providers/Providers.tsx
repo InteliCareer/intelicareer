@@ -1,7 +1,8 @@
 'use client'
 
 import { MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { sessionEvents } from '@/store/auth'
 import { LocaleSync } from '@/lib/i18n'
 
 export default function Providers({ children }: { children: React.ReactNode }) {
@@ -19,6 +20,15 @@ export default function Providers({ children }: { children: React.ReactNode }) {
     })
     return client
   })
+
+  // Signing in or out drops everything cached, so one person never sees
+  // another's data after a sign-out in the same tab.
+  useEffect(() => {
+    // After the current render, so screens unmount before their data goes.
+    const clear = () => setTimeout(() => queryClient.clear(), 0)
+    sessionEvents.addEventListener('change', clear)
+    return () => sessionEvents.removeEventListener('change', clear)
+  }, [queryClient])
 
   return (
     <QueryClientProvider client={queryClient}>

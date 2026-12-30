@@ -115,7 +115,7 @@ export default function InsightsPage() {
                   </div>
                   <div className="text-center">
                     <div className="text-lg font-bold text-brand-600">{userSkills.length}</div>
-                    <div className="text-xs text-gray-500">Total Skills</div>
+                    <div className="text-xs text-gray-500">{t('Total skills')}</div>
                   </div>
                 </div>
               </div>

@@ -3,6 +3,8 @@
 // informal "você", gender-neutral, short. Keep {placeholders} and <b>…</b>.
 
 export const PT: Record<string, string> = {
+  'Total skills': 'Total de skills',
+  'You removed every skill we found.': 'Você removeu todas as skills encontradas.',
   'You have 5 of 6 skills it asks for': 'Você tem 5 de 6 skills que ela pede',
   'Networking': 'Redes',
   ' and ': ' e ',

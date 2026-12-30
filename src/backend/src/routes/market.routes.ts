@@ -7,6 +7,15 @@ import { catalogSkill } from '../services/skills'
 
 const router = Router()
 
+// A role like "Backend Engineer" matches titles containing each word
+// ("Senior Backend Software Engineer"), not only the exact phrase.
+const roleWords = (role: string) => role.toLowerCase().split(/[^a-z0-9+#.]+/).filter((w) => w.length > 1)
+const rolePatterns = (role: string) => {
+  const words = roleWords(role)
+  return words.length ? words.map((w) => `\\m${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) : ['.']
+}
+const roleWhere = (role: string) => ({ AND: roleWords(role).map((w) => ({ title: { contains: w, mode: 'insensitive' as const } })) })
+
 // Top skills for a given role (public)
 router.get('/top-skills', async (req: Request, res: Response) => {
   const role = (req.query.role as string) || 'Backend Engineer'
@@ -19,7 +28,7 @@ router.get('/top-skills', async (req: Request, res: Response) => {
     JOIN skills s ON s.id = js."skillId"
     JOIN jobs j ON j.id = js."jobId"
     WHERE j."postedAt" >= ${since}
-      AND j.title ILIKE ${'%' + role + '%'}
+      AND j.title ~* ALL(${rolePatterns(role)})
     GROUP BY s.name, s.category
     ORDER BY count DESC
     LIMIT 15
@@ -42,7 +51,7 @@ router.get('/recent-jobs', async (req: Request, res: Response) => {
 
   const jobs = await prisma.job.findMany({
     where: {
-      ...(role && { title: { contains: role, mode: 'insensitive' } }),
+      ...(role && roleWhere(role)),
       ...(isRemote && { isRemote: true }),
     },
     include: {
@@ -64,7 +73,7 @@ router.get('/hiring-volume', async (req: Request, res: Response) => {
     SELECT DATE_TRUNC('day', "postedAt") AS day, COUNT(*) AS count
     FROM jobs
     WHERE "postedAt" >= ${since}
-      AND title ILIKE ${'%' + (role || '') + '%'}
+      AND title ~* ALL(${rolePatterns(role)})
     GROUP BY DATE_TRUNC('day', "postedAt")
     ORDER BY day ASC
   `
@@ -92,7 +101,7 @@ router.get('/salary-ranges', async (req: Request, res: Response) => {
     WHERE "postedAt" >= ${since}
       AND "salaryMin" IS NOT NULL
       AND "salaryMax" IS NOT NULL
-      AND title ILIKE ${'%' + (role || '') + '%'}
+      AND title ~* ALL(${rolePatterns(role)})
     GROUP BY title
     ORDER BY avg_max DESC
     LIMIT 10
@@ -117,7 +126,7 @@ router.get('/skill-gap', requireAuth, async (req: AuthRequest, res: Response) =>
   const totalJobs = await prisma.job.count({
     where: {
       postedAt: { gte: since },
-      title: { contains: role, mode: 'insensitive' },
+      ...roleWhere(role),
     },
   })
 
@@ -128,7 +137,7 @@ router.get('/skill-gap', requireAuth, async (req: AuthRequest, res: Response) =>
     JOIN skills s ON s.id = js."skillId"
     JOIN jobs j ON j.id = js."jobId"
     WHERE j."postedAt" >= ${since}
-      AND j.title ILIKE ${'%' + role + '%'}
+      AND j.title ~* ALL(${rolePatterns(role)})
     GROUP BY s.id, s.name, s.category
     ORDER BY count DESC
     LIMIT 20

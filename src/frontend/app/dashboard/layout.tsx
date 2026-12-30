@@ -1,8 +1,8 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
-import { useAuthStore } from '@/store/auth'
+import { sessionEvents, useAuthStore } from '@/store/auth'
 import { userApi } from '@/lib/api'
 import { useProgress } from '@/lib/progress'
 import Sidebar from '@/components/layout/Sidebar'
@@ -13,7 +13,28 @@ import { useQuery } from '@tanstack/react-query'
 import { useLocaleStore, type Locale } from '@/lib/i18n'
 
 // Shared shell for every signed-in page (other routes re-export this layout).
+// Nothing that calls the API renders until a session exists: signed-out
+// visitors go to login without a burst of unauthorized requests first.
 export default function AppLayout({ children }: { children: React.ReactNode }) {
+  const router = useRouter()
+  const [hasToken, setHasToken] = useState(false)
+  useEffect(() => {
+    const check = () => {
+      const token = !!localStorage.getItem('accessToken')
+      setHasToken(token)
+      if (!token) router.replace('/login')
+    }
+    check()
+    // Signing out takes the signed-in screens down at once, before the cache
+    // is emptied, so nothing refetches without a session.
+    sessionEvents.addEventListener('change', check)
+    return () => sessionEvents.removeEventListener('change', check)
+  }, [router])
+  if (!hasToken) return <div className="h-screen bg-surface" />
+  return <SignedInShell>{children}</SignedInShell>
+}
+
+function SignedInShell({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
   const { isAuthenticated, setUser } = useAuthStore()

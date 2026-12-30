@@ -69,12 +69,12 @@ export default function TrackerPage() {
   return (
     <div className="flex h-[calc(100%-4rem)] flex-col pb-20 md:pb-0">
       {/* Header */}
-      <div className="px-6 py-4 border-b border-surface-border flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-border px-4 py-4 sm:px-6">
         <div>
           <h1 className="page-title">{t('Applications')}</h1>
           <p className="text-gray-500 text-sm mt-0.5">{tn(apps.length, '{n} application tracked', '{n} applications tracked')}</p>
         </div>
-        <button onClick={() => setShowAdd(true)} className="btn-primary flex items-center gap-2">
+        <button onClick={() => setShowAdd(true)} className="btn-primary flex items-center gap-2 whitespace-nowrap">
           <Plus className="w-4 h-4" /> {t('Add application')}
         </button>
       </div>

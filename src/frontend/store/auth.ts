@@ -15,6 +15,9 @@ interface AuthState {
   setUser: (user: User) => void
 }
 
+// Fired on sign-in and sign-out; the query cache listens and empties itself.
+export const sessionEvents = typeof window !== 'undefined' ? new EventTarget() : ({ addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true } } as unknown as EventTarget)
+
 export const useAuthStore = create<AuthState>((set) => ({
   user: null,
   accessToken: null,
@@ -25,6 +28,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       localStorage.setItem('accessToken', accessToken)
       localStorage.setItem('refreshToken', refreshToken)
     }
+    sessionEvents.dispatchEvent(new Event('change'))
     set({ user, accessToken, isAuthenticated: true })
   },
 
@@ -33,6 +37,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       localStorage.removeItem('accessToken')
       localStorage.removeItem('refreshToken')
     }
+    sessionEvents.dispatchEvent(new Event('change'))
     set({ user: null, accessToken: null, isAuthenticated: false })
   },
 

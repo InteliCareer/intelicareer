@@ -59,7 +59,11 @@ export default function ResumeTab() {
     URL.revokeObjectURL(url)
   }
 
-  const fromResume = (skills ?? []).filter((s) => s.source === 'RESUME')
+  // Every skill read off the resume that is on the profile. Ones that came
+  // from the resume can be removed here; ones already learned or added by
+  // hand stay, with a note saying where they came from.
+  const byName = new Map((skills ?? []).map((s) => [s.skill.name, s]))
+  const fromResume = (info?.skills ?? []).map((name) => byName.get(name)).filter((s): s is UserSkill => !!s)
   const busy = upload.isPending || scan.isPending
 
   return (
@@ -156,6 +160,9 @@ export default function ResumeTab() {
                 {fromResume.map((s) => (
                   <li key={s.skillId} className="flex items-center gap-1.5 rounded-xl border-2 border-mint-100 bg-mint-50 py-1 pl-2.5 pr-1 text-sm font-extrabold text-gray-800">
                     <BadgeCheck className="h-4 w-4 text-mint-600" /> {s.skill.name}
+                    {s.source !== 'RESUME' ? (
+                      <span className="px-1.5 text-xs font-bold text-gray-500">{s.source === 'ROADMAP' ? t('Learned on a roadmap') : t('Added by you')}</span>
+                    ) : (
                     <button
                       onClick={() => dropSkill.mutate(s.skillId)}
                       disabled={dropSkill.isPending}
@@ -164,13 +171,14 @@ export default function ResumeTab() {
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
+                    )}
                   </li>
                 ))}
               </ul>
             </>
           ) : (
             <p className="mt-2 text-sm font-semibold text-gray-600">
-              {info.skills?.length ? t('You removed every skill we found, or already had them on your profile.') : t('We read your resume but didn’t spot any skills we track yet.')}
+              {info.skills?.length ? t('You removed every skill we found.') : t('We read your resume but didn’t spot any skills we track yet.')}
             </p>
           )}
           <Link href="/roadmaps" className="btn-primary mt-5">{t('See your roadmaps')}</Link>

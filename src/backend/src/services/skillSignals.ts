@@ -30,8 +30,9 @@ async function skillIds(skills: DetectedSkill[]) {
 export async function tagJobSkills(job: { id: string; title: string; description: string | null; tags: string | null }) {
   const found = extractSkills(`${job.title}\n${job.tags ?? ''}\n${job.description ?? ''}`)
   const ids = await skillIds(found)
-  const [, created] = await prisma.$transaction([
-    prisma.jobSkill.deleteMany({ where: { jobId: job.id, skillId: { notIn: [...ids.values()] } } }),
+  // Add only: never remove skills a job already has. Seeded and imported
+  // jobs can carry curated skills their (often missing) text does not name.
+  const [created] = await prisma.$transaction([
     prisma.jobSkill.createMany({
       data: [...ids.values()].map((skillId) => ({ jobId: job.id, skillId })),
       skipDuplicates: true,
