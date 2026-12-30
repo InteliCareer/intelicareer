@@ -30,6 +30,11 @@ model User {
   userSkills         UserSkill[]
   autoApplies        AutoApply[]
   emailNotifications EmailNotification[]
+  progress           UserProgress?
+  xpEvents           XpEvent[]
+  nodeProgress       RoadmapNodeProgress[]
+  roadmapChoices     RoadmapChoice[]
+  alertPrefs         AlertPrefs?
 
   @@map("users")
 }
@@ -47,6 +52,11 @@ model UserProfile {
   resumePath      String?
   resumeName      String?
   resumeUploadedAt DateTime?
+  // Plain text pulled from the resume file, and the catalog skills found in it.
+  resumeText      String?
+  resumeSkills    String[] @default([])
+  // UI and email language: "en" or "pt-BR".
+  locale          String   @default("en")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -59,6 +69,7 @@ model UserSkill {
   skillId   String
   level     SkillLevel @default(INTERMEDIATE)
   yearsUsed Float?
+  source    SkillSource @default(MANUAL)
   addedAt   DateTime   @default(now())
 
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -66,6 +77,14 @@ model UserSkill {
 
   @@unique([userId, skillId])
   @@map("user_skills")
+}
+
+// Where a skill on the profile came from. Resume skills are replaced when a
+// new resume is uploaded; manual and roadmap skills are never touched by it.
+enum SkillSource {
+  MANUAL
+  RESUME
+  ROADMAP
 }
 
 enum SkillLevel {
@@ -89,10 +108,15 @@ model Application {
   stage     ApplicationStage @default(BOOKMARKED)
   priority  Priority         @default(MEDIUM)
   appliedAt DateTime?
+  // The posting's text, pasted in or copied from a scraped job. Its skills
+  // shape the personalized roadmaps.
+  description String?
+  jobId     String?
   createdAt DateTime         @default(now())
   updatedAt DateTime         @updatedAt
 
   user     User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job      Job?                 @relation(fields: [jobId], references: [id], onDelete: SetNull)
   notes    ApplicationNote[]
   contacts ApplicationContact[]
 
@@ -191,9 +215,12 @@ model Job {
   evaluationScore    Int?
   evaluationJson     String?
   evaluatedAt        DateTime?
+  // When skill detection last ran on this posting (see services/skills).
+  skillsTaggedAt     DateTime?
 
   jobSkills    JobSkill[]
   autoApplies  AutoApply[]
+  applications Application[]
 
   @@map("jobs")
 }
@@ -247,4 +274,100 @@ model JobSkill {
 
   @@id([jobId, skillId])
   @@map("job_skills")
+}
+
+// ── Career path: streaks, XP and roadmap progress ──────────────────────────
+// Roadmap content (sections, topics, resources) lives in code under
+// src/data/roadmaps; only each user's state is stored here, keyed by slug.
+
+model UserProgress {
+  id             String    @id @default(uuid())
+  userId         String    @unique
+  xp             Int       @default(0)
+  currentStreak  Int       @default(0)
+  longestStreak  Int       @default(0)
+  lastActiveDay  String?   // YYYY-MM-DD in the user's time zone
+  dailyGoal      Int       @default(30)
+  timezone       String    @default("UTC")
+  activeRoadmap  String?   // a roadmap slug, or "crossover" for the paths combined
+  // Roadmaps the user follows. With two or more, Home can show them as one
+  // crossover plan.
+  paths          String[]  @default([])
+  careerGoal     String?
+  onboardedAt    DateTime?
+  updatedAt      DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_progress")
+}
+
+model XpEvent {
+  id        String   @id @default(uuid())
+  userId    String
+  amount    Int
+  reason    String
+  // What earned it (node key, application id + stage...). Unique with the
+  // reason so the same action can never be rewarded twice.
+  refId     String
+  day       String   // YYYY-MM-DD in the user's time zone
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, reason, refId])
+  @@index([userId, day])
+  @@map("xp_events")
+}
+
+enum NodeStatus {
+  IN_PROGRESS
+  DONE
+  SKIPPED
+}
+
+model RoadmapNodeProgress {
+  userId    String
+  roadmap   String
+  node      String
+  status    NodeStatus
+  updatedAt DateTime   @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roadmap, node])
+  @@map("roadmap_node_progress")
+}
+
+// A stack picked by hand for a choice topic ("Pick a language"). Without a
+// row the roadmap picks from the user's applications, resume and the market.
+model RoadmapChoice {
+  userId    String
+  roadmap   String
+  node      String
+  option    String
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roadmap, node])
+  @@map("roadmap_choices")
+}
+
+// Email alerts the user opted into. Everything starts off.
+model AlertPrefs {
+  userId                String    @id
+  // "off" | "daily" | "weekly": new jobs that fit the user's profile.
+  jobAlerts             String    @default("off")
+  // An evening nudge when the streak would end at midnight.
+  streakReminder        Boolean   @default(false)
+  // Local hour (user's time zone) the streak reminder goes out.
+  reminderHour          Int       @default(19)
+  lastJobAlertAt        DateTime?
+  lastStreakReminderDay String?   // YYYY-MM-DD, user's time zone
+  updatedAt             DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("alert_prefs")
 }

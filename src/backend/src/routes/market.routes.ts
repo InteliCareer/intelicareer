@@ -1,8 +1,20 @@
 import { Router, Request, Response } from 'express'
 import { prisma } from '../lib/prisma'
 import { requireAuth, AuthRequest } from '../middleware/auth'
+import { ROADMAPS, findRoadmap } from '../data/roadmaps'
+import { marketDemand } from '../services/skillSignals'
+import { catalogSkill } from '../services/skills'
 
 const router = Router()
+
+// A role like "Backend Engineer" matches titles containing each word
+// ("Senior Backend Software Engineer"), not only the exact phrase.
+const roleWords = (role: string) => role.toLowerCase().split(/[^a-z0-9+#.]+/).filter((w) => w.length > 1)
+const rolePatterns = (role: string) => {
+  const words = roleWords(role)
+  return words.length ? words.map((w) => `\\m${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) : ['.']
+}
+const roleWhere = (role: string) => ({ AND: roleWords(role).map((w) => ({ title: { contains: w, mode: 'insensitive' as const } })) })
 
 // Top skills for a given role (public)
 router.get('/top-skills', async (req: Request, res: Response) => {
@@ -16,7 +28,7 @@ router.get('/top-skills', async (req: Request, res: Response) => {
     JOIN skills s ON s.id = js."skillId"
     JOIN jobs j ON j.id = js."jobId"
     WHERE j."postedAt" >= ${since}
-      AND j.title ILIKE ${'%' + role + '%'}
+      AND j.title ~* ALL(${rolePatterns(role)})
     GROUP BY s.name, s.category
     ORDER BY count DESC
     LIMIT 15
@@ -39,7 +51,7 @@ router.get('/recent-jobs', async (req: Request, res: Response) => {
 
   const jobs = await prisma.job.findMany({
     where: {
-      ...(role && { title: { contains: role, mode: 'insensitive' } }),
+      ...(role && roleWhere(role)),
       ...(isRemote && { isRemote: true }),
     },
     include: {
@@ -61,7 +73,7 @@ router.get('/hiring-volume', async (req: Request, res: Response) => {
     SELECT DATE_TRUNC('day', "postedAt") AS day, COUNT(*) AS count
     FROM jobs
     WHERE "postedAt" >= ${since}
-      AND title ILIKE ${'%' + (role || '') + '%'}
+      AND title ~* ALL(${rolePatterns(role)})
     GROUP BY DATE_TRUNC('day', "postedAt")
     ORDER BY day ASC
   `
@@ -89,7 +101,7 @@ router.get('/salary-ranges', async (req: Request, res: Response) => {
     WHERE "postedAt" >= ${since}
       AND "salaryMin" IS NOT NULL
       AND "salaryMax" IS NOT NULL
-      AND title ILIKE ${'%' + (role || '') + '%'}
+      AND title ~* ALL(${rolePatterns(role)})
     GROUP BY title
     ORDER BY avg_max DESC
     LIMIT 10
@@ -114,7 +126,7 @@ router.get('/skill-gap', requireAuth, async (req: AuthRequest, res: Response) =>
   const totalJobs = await prisma.job.count({
     where: {
       postedAt: { gte: since },
-      title: { contains: role, mode: 'insensitive' },
+      ...roleWhere(role),
     },
   })
 
@@ -125,7 +137,7 @@ router.get('/skill-gap', requireAuth, async (req: AuthRequest, res: Response) =>
     JOIN skills s ON s.id = js."skillId"
     JOIN jobs j ON j.id = js."jobId"
     WHERE j."postedAt" >= ${since}
-      AND j.title ILIKE ${'%' + role + '%'}
+      AND j.title ~* ALL(${rolePatterns(role)})
     GROUP BY s.id, s.name, s.category
     ORDER BY count DESC
     LIMIT 20
@@ -152,6 +164,35 @@ router.get('/skill-gap', requireAuth, async (req: AuthRequest, res: Response) =>
   const coverageScore = totalJobs > 0 ? Math.round((strengths.length / result.length) * 100) : 0
 
   return res.json({ role, totalJobs, coverageScore, gaps, strengths, all: result })
+})
+
+// Skill gap for a technical area (frontend, backend, data-ml): the same
+// market numbers the roadmaps use, against every skill on your profile.
+router.get('/skill-gap/area', requireAuth, async (req: AuthRequest, res: Response) => {
+  const progress = await prisma.userProgress.findUnique({ where: { userId: req.userId! }, select: { activeRoadmap: true, paths: true } })
+  const technical = ROADMAPS.filter((r) => r.roles.length > 0)
+  const followed = [progress?.activeRoadmap, ...(progress?.paths ?? [])]
+  const roadmap = findRoadmap(String(req.query.area || '')) ?? technical.find((r) => followed.includes(r.slug)) ?? technical[0]
+  const [demand, mine] = await Promise.all([
+    marketDemand(roadmap),
+    prisma.userSkill.findMany({ where: { userId: req.userId! }, select: { skill: { select: { name: true } } } }),
+  ])
+  const have = new Set(mine.map((m) => m.skill.name))
+  const all = [...demand.pct.entries()]
+    .filter(([, pct]) => pct > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 20)
+    .map(([skill, demandPct]) => ({ skill, category: catalogSkill(skill)?.category ?? 'OTHER', demandPct, hasSkill: have.has(skill) }))
+  const strengths = all.filter((s) => s.hasSkill)
+  return res.json({
+    area: roadmap.slug,
+    areas: technical.map((r) => ({ slug: r.slug, title: r.title })),
+    totalJobs: demand.jobs,
+    coverageScore: all.length ? Math.round((strengths.length / all.length) * 100) : 0,
+    gaps: all.filter((s) => !s.hasSkill),
+    strengths,
+    all,
+  })
 })
 
 export default router

@@ -4,7 +4,9 @@ import { useState, useMemo, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { authApi } from '@/lib/api'
 import Link from 'next/link'
+import Pip from '@/components/mascot/Pip'
 import { Check, X, Eye, EyeOff, CheckCircle, XCircle, ArrowLeft, Loader2 } from 'lucide-react'
+import { useT } from '@/lib/i18n'
 
 interface PasswordCheck {
   label: string
@@ -33,13 +35,14 @@ function ResetPasswordFallback() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-surface px-4">
       <div className="w-full max-w-md text-center">
-        <Loader2 className="w-12 h-12 text-brand-400 animate-spin mx-auto mb-4" />
+        <Loader2 className="w-12 h-12 text-brand-600 animate-spin mx-auto mb-4" />
       </div>
     </div>
   )
 }
 
 function ResetPasswordInner() {
+  const { t } = useT()
   const searchParams = useSearchParams()
   const token = searchParams.get('token')
 
@@ -66,13 +69,13 @@ function ResetPasswordInner() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-surface px-4">
         <div className="w-full max-w-md text-center">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-red-900/40 border border-red-700/50 mb-6">
-            <XCircle className="w-8 h-8 text-red-400" />
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-red-100 border border-red-200 mb-6">
+            <XCircle className="w-8 h-8 text-red-600" />
           </div>
-          <h1 className="text-2xl font-bold text-gray-100 mb-2">Invalid Reset Link</h1>
-          <p className="text-gray-400 mb-6">This link is missing a reset token.</p>
+          <h1 className="text-2xl font-bold text-gray-900 mb-2">{t('Invalid reset link')}</h1>
+          <p className="text-gray-600 mb-6">{t('This link is missing a reset token.')}</p>
           <Link href="/forgot-password" className="btn-primary inline-block px-6 py-2">
-            Request a new link
+            {t('Request a new link')}
           </Link>
         </div>
       </div>
@@ -81,8 +84,8 @@ function ResetPasswordInner() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!allValid) { setError('Please meet all password requirements'); return }
-    if (!passwordsMatch) { setError('Passwords do not match'); return }
+    if (!allValid) { setError(t('Please meet all password requirements')); return }
+    if (!passwordsMatch) { setError(t('Passwords do not match')); return }
 
     setLoading(true)
     setError('')
@@ -91,7 +94,7 @@ function ResetPasswordInner() {
       setSuccess(true)
     } catch (err: unknown) {
       const e = err as { response?: { data?: { error?: string } } }
-      setError(e.response?.data?.error || 'Reset failed. The link may have expired.')
+      setError(t(e.response?.data?.error || 'Reset failed. The link may have expired.'))
     } finally {
       setLoading(false)
     }
@@ -101,13 +104,13 @@ function ResetPasswordInner() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-surface px-4">
         <div className="w-full max-w-md text-center">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-emerald-900/40 border border-emerald-700/50 mb-6">
-            <CheckCircle className="w-8 h-8 text-emerald-400" />
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-emerald-100 border border-emerald-200 mb-6">
+            <CheckCircle className="w-8 h-8 text-emerald-600" />
           </div>
-          <h1 className="text-2xl font-bold text-gray-100 mb-2">Password Reset!</h1>
-          <p className="text-gray-400 mb-6">Your password has been changed successfully.</p>
+          <h1 className="text-2xl font-bold text-gray-900 mb-2">{t('Password reset!')}</h1>
+          <p className="text-gray-600 mb-6">{t('Your password has been changed.')}</p>
           <Link href="/login" className="btn-primary inline-block px-8 py-2.5">
-            Sign in with new password
+            {t('Sign in with your new password')}
           </Link>
         </div>
       </div>
@@ -118,25 +121,23 @@ function ResetPasswordInner() {
     <div className="min-h-screen flex items-center justify-center bg-surface px-4">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <div className="inline-flex items-center gap-2 mb-4">
-            <div className="w-9 h-9 rounded-lg bg-brand-600 flex items-center justify-center">
-              <span className="text-white font-bold text-lg">I</span>
-            </div>
-            <span className="text-xl font-bold text-gray-100">InteliCareer</span>
+          <div className="mb-4 flex flex-col items-center gap-1">
+            <Pip size={88} bob />
+            <span className="font-display text-2xl font-semibold text-gray-900">InteliCareer</span>
           </div>
-          <h1 className="text-2xl font-bold text-gray-100">Set a new password</h1>
-          <p className="text-gray-500 mt-1 text-sm">Choose a strong password for your account</p>
+          <h1 className="text-2xl font-bold text-gray-900">{t('Set a new password')}</h1>
+          <p className="text-gray-500 mt-1 text-sm">{t('Choose a strong password for your account')}</p>
         </div>
 
         <div className="card p-8">
           <form onSubmit={handleSubmit} className="space-y-5">
             <div>
-              <label className="label">New password</label>
+              <label className="label">{t('New password')}</label>
               <div className="relative">
                 <input
                   className="input pr-10"
                   type={showPassword ? 'text' : 'password'}
-                  placeholder="Create a strong password"
+                  placeholder={t('Create a strong password')}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
@@ -147,7 +148,7 @@ function ResetPasswordInner() {
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-300"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-700"
                   tabIndex={-1}
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -167,8 +168,8 @@ function ResetPasswordInner() {
                       const ok = test(password)
                       return (
                         <div key={label} className="flex items-center gap-1.5">
-                          {ok ? <Check className="w-3 h-3 text-emerald-400" /> : <X className="w-3 h-3 text-gray-600" />}
-                          <span className={`text-xs ${ok ? 'text-emerald-400' : 'text-gray-500'}`}>{label}</span>
+                          {ok ? <Check className="w-3 h-3 text-emerald-600" /> : <X className="w-3 h-3 text-gray-500" />}
+                          <span className={`text-xs ${ok ? 'text-emerald-600' : 'text-gray-500'}`}>{t(label)}</span>
                         </div>
                       )
                     })}
@@ -178,11 +179,11 @@ function ResetPasswordInner() {
             </div>
 
             <div>
-              <label className="label">Confirm new password</label>
+              <label className="label">{t('Confirm new password')}</label>
               <input
                 className="input"
                 type={showPassword ? 'text' : 'password'}
-                placeholder="Re-enter your password"
+                placeholder={t('Re-enter your password')}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 required
@@ -193,13 +194,13 @@ function ResetPasswordInner() {
                 <div className="flex items-center gap-1.5 mt-2">
                   {passwordsMatch ? (
                     <>
-                      <Check className="w-3 h-3 text-emerald-400" />
-                      <span className="text-xs text-emerald-400">Passwords match</span>
+                      <Check className="w-3 h-3 text-emerald-600" />
+                      <span className="text-xs text-emerald-600">{t('Passwords match')}</span>
                     </>
                   ) : (
                     <>
-                      <X className="w-3 h-3 text-red-400" />
-                      <span className="text-xs text-red-400">Passwords do not match</span>
+                      <X className="w-3 h-3 text-red-600" />
+                      <span className="text-xs text-red-600">{t('Passwords do not match')}</span>
                     </>
                   )}
                 </div>
@@ -207,7 +208,7 @@ function ResetPasswordInner() {
             </div>
 
             {error && (
-              <div className="text-sm text-red-400 bg-red-900/20 border border-red-800/40 rounded-lg px-3 py-2">
+              <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
                 {error}
               </div>
             )}
@@ -217,14 +218,14 @@ function ResetPasswordInner() {
               className="btn-primary w-full"
               disabled={loading || !allValid || !passwordsMatch}
             >
-              {loading ? 'Resetting...' : 'Reset password'}
+              {loading ? t('Resetting…') : t('Reset password')}
             </button>
           </form>
         </div>
 
         <div className="text-center mt-6">
-          <Link href="/login" className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-300 transition">
-            <ArrowLeft className="w-3.5 h-3.5" /> Back to login
+          <Link href="/login" className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-700 transition">
+            <ArrowLeft className="w-3.5 h-3.5" /> {t('Back to sign in')}
           </Link>
         </div>
       </div>

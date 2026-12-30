@@ -1,4 +1,5 @@
 import { prisma } from '../lib/prisma'
+import { tagJobSkills } from './skillSignals'
 
 // ── Keyword config ──────────────────────────────────────────────
 const SEARCH_KEYWORDS = [
@@ -235,7 +236,7 @@ async function upsertJobs(rawJobs: RawJob[]): Promise<number> {
   let inserted = 0
   for (const job of rawJobs) {
     try {
-      await prisma.job.upsert({
+      const saved = await prisma.job.upsert({
         where: { externalId: job.externalId },
         update: {
           title: job.title,
@@ -270,6 +271,7 @@ async function upsertJobs(rawJobs: RawJob[]): Promise<number> {
           autoApplyStatus: 'ELIGIBLE',
         },
       })
+      await tagJobSkills(saved)
       inserted++
     } catch {
       // duplicate or constraint violation — skip

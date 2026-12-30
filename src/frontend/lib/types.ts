@@ -24,6 +24,17 @@ export interface Job {
   evaluationGrade?: string | null
   evaluationScore?: number | null
   evaluationJson?: string | null
+  match?: JobMatch
+}
+
+// How well a job fits your profile (server: services/jobMatch).
+export interface JobMatch {
+  score: number
+  fit: 'great' | 'good' | 'stretch' | 'no'
+  matched: string[]
+  missing: string[]
+  reasons: string[]
+  seniority: 'junior' | 'mid' | 'senior'
 }
 
 export interface ResumeInfo {
@@ -77,21 +88,21 @@ export interface AutoApplyStats {
 }
 
 export const GRADE_STYLES: Record<string, string> = {
-  A: 'bg-emerald-900/40 text-emerald-300 border-emerald-600/60',
-  B: 'bg-lime-900/40 text-lime-300 border-lime-600/60',
-  C: 'bg-amber-900/40 text-amber-300 border-amber-600/60',
-  D: 'bg-orange-900/40 text-orange-300 border-orange-600/60',
-  F: 'bg-red-900/40 text-red-300 border-red-600/60',
+  A: 'bg-emerald-100 text-emerald-700 border-emerald-200',
+  B: 'bg-lime-100 text-lime-700 border-lime-200',
+  C: 'bg-amber-100 text-amber-700 border-amber-200',
+  D: 'bg-orange-100 text-orange-700 border-orange-200',
+  F: 'bg-red-100 text-red-700 border-red-200',
 }
 
 export const SOURCE_COLORS: Record<string, string> = {
-  remotive:   'bg-green-900/40 text-green-300 border-green-700/50',
-  arbeitnow:  'bg-blue-900/40 text-blue-300 border-blue-700/50',
-  remoteok:   'bg-purple-900/40 text-purple-300 border-purple-700/50',
-  greenhouse: 'bg-emerald-900/40 text-emerald-300 border-emerald-700/50',
-  lever:      'bg-cyan-900/40 text-cyan-300 border-cyan-700/50',
-  ashby:      'bg-indigo-900/40 text-indigo-300 border-indigo-700/50',
-  seed:       'bg-slate-700/40 text-slate-300 border-slate-600/50',
+  remotive:   'bg-green-100 text-green-700 border-green-200',
+  arbeitnow:  'bg-blue-100 text-blue-700 border-blue-200',
+  remoteok:   'bg-purple-100 text-purple-700 border-purple-200',
+  greenhouse: 'bg-emerald-100 text-emerald-700 border-emerald-200',
+  lever:      'bg-cyan-100 text-cyan-700 border-cyan-200',
+  ashby:      'bg-indigo-100 text-indigo-700 border-indigo-200',
+  seed:       'bg-gray-200/40 text-gray-700 border-gray-300/50',
 }
 
 export function sourceColor(source: string) {

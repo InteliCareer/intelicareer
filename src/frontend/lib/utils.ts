@@ -17,7 +17,7 @@ export const STAGE_LABELS: Record<string, string> = {
 }
 
 export const STAGE_COLORS: Record<string, string> = {
-  BOOKMARKED:   'bg-slate-600',
+  BOOKMARKED:   'bg-gray-600',
   APPLIED:      'bg-blue-600',
   SCREENING:    'bg-indigo-500',
   INTERVIEWING: 'bg-violet-600',
@@ -28,7 +28,7 @@ export const STAGE_COLORS: Record<string, string> = {
 }
 
 export const STAGE_DOT: Record<string, string> = {
-  BOOKMARKED:   'bg-slate-400',
+  BOOKMARKED:   'bg-gray-400',
   APPLIED:      'bg-blue-400',
   SCREENING:    'bg-indigo-400',
   INTERVIEWING: 'bg-violet-400',
@@ -39,10 +39,10 @@ export const STAGE_DOT: Record<string, string> = {
 }
 
 export const PRIORITY_COLORS: Record<string, string> = {
-  LOW:    'text-slate-400 border-slate-600',
-  MEDIUM: 'text-blue-400 border-blue-700',
-  HIGH:   'text-orange-400 border-orange-700',
-  DREAM:  'text-yellow-400 border-yellow-600',
+  LOW:    'text-gray-600 border-gray-300',
+  MEDIUM: 'text-blue-600 border-blue-300',
+  HIGH:   'text-orange-600 border-orange-300',
+  DREAM:  'text-yellow-600 border-yellow-300',
 }
 
 export const STAGE_ORDER = [
@@ -65,25 +65,25 @@ export function formatSalary(min?: number, max?: number, currency = 'USD') {
   return fmt(max!)
 }
 
-export function timeAgo(date: string | Date) {
-  const d = new Date(date)
-  const diff = Date.now() - d.getTime()
-  const days = Math.floor(diff / 86400000)
-  if (days === 0) return 'Today'
-  if (days === 1) return 'Yesterday'
-  if (days < 7) return `${days}d ago`
-  if (days < 30) return `${Math.floor(days / 7)}w ago`
-  return `${Math.floor(days / 30)}mo ago`
+// "3 days ago", "há 3 dias": relative time in the UI language.
+export function timeAgo(date: string | Date, locale = 'en') {
+  const days = Math.floor((Date.now() - new Date(date).getTime()) / 86400000)
+  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto', style: 'short' })
+  const out = days < 7 ? rtf.format(-days, 'day')
+    : days < 30 ? rtf.format(-Math.floor(days / 7), 'week')
+    : days < 365 ? rtf.format(-Math.floor(days / 30), 'month')
+    : rtf.format(-Math.floor(days / 365), 'year')
+  return out.charAt(0).toUpperCase() + out.slice(1)
 }
 
 export const SKILL_CATEGORY_COLORS: Record<string, string> = {
-  LANGUAGE:    'bg-blue-900/40 text-blue-300 border border-blue-700/50',
-  FRAMEWORK:   'bg-violet-900/40 text-violet-300 border border-violet-700/50',
-  DATABASE:    'bg-emerald-900/40 text-emerald-300 border border-emerald-700/50',
-  CLOUD:       'bg-sky-900/40 text-sky-300 border border-sky-700/50',
-  DEVOPS:      'bg-orange-900/40 text-orange-300 border border-orange-700/50',
-  TOOL:        'bg-slate-700/60 text-slate-300 border border-slate-600/50',
-  SOFT_SKILL:  'bg-pink-900/40 text-pink-300 border border-pink-700/50',
-  METHODOLOGY: 'bg-teal-900/40 text-teal-300 border border-teal-700/50',
-  OTHER:       'bg-gray-700/40 text-gray-300 border border-gray-600/50',
+  LANGUAGE:    'bg-blue-100 text-blue-700 border border-blue-200',
+  FRAMEWORK:   'bg-violet-100 text-violet-700 border border-violet-200',
+  DATABASE:    'bg-emerald-100 text-emerald-700 border border-emerald-200',
+  CLOUD:       'bg-sky-100 text-sky-700 border border-sky-200',
+  DEVOPS:      'bg-orange-100 text-orange-700 border border-orange-200',
+  TOOL:        'bg-gray-200/60 text-gray-700 border border-gray-300/50',
+  SOFT_SKILL:  'bg-pink-100 text-pink-700 border border-pink-200',
+  METHODOLOGY: 'bg-teal-100 text-teal-700 border border-teal-200',
+  OTHER:       'bg-gray-200/40 text-gray-700 border border-gray-300/50',
 }

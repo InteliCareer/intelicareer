@@ -2,6 +2,10 @@ import { Router, Response } from 'express'
 import { z } from 'zod'
 import { prisma } from '../lib/prisma'
 import { requireAuth, AuthRequest } from '../middleware/auth'
+import { XP, safeAward } from '../services/progress'
+import { extractSkills } from '../services/skills'
+
+import { rewardStage, syncJobStatus } from '../services/tracker'
 
 const router = Router()
 router.use(requireAuth)
@@ -18,6 +22,7 @@ const appSchema = z.object({
   stage: z.enum(['BOOKMARKED','APPLIED','SCREENING','INTERVIEWING','OFFER','ACCEPTED','REJECTED','WITHDRAWN']).optional(),
   priority: z.enum(['LOW','MEDIUM','HIGH','DREAM']).optional(),
   appliedAt: z.string().datetime().optional(),
+  description: z.string().max(20000).optional(),
 })
 
 router.get('/', async (req: AuthRequest, res: Response) => {
@@ -34,7 +39,11 @@ router.get('/', async (req: AuthRequest, res: Response) => {
     },
     orderBy: { updatedAt: 'desc' },
   })
-  return res.json(applications)
+  // The skills each posting asks for, as the roadmaps read them.
+  return res.json(applications.map((a) => ({
+    ...a,
+    skills: extractSkills(`${a.jobTitle}\n${a.description ?? ''}`).map((s) => s.name),
+  })))
 })
 
 router.post('/', async (req: AuthRequest, res: Response) => {
@@ -45,6 +54,8 @@ router.post('/', async (req: AuthRequest, res: Response) => {
     data: { ...result.data, userId: req.userId! },
     include: { notes: true, contacts: true },
   })
+  await safeAward(req.userId!, 'APP_CREATED', app.id, XP.APP_CREATED)
+  await rewardStage(req.userId!, app.id, app.stage)
   return res.status(201).json(app)
 })
 
@@ -69,6 +80,8 @@ router.put('/:id', async (req: AuthRequest, res: Response) => {
     data: result.data,
     include: { notes: true, contacts: true },
   })
+  await rewardStage(req.userId!, updated.id, result.data.stage)
+  if (result.data.stage) await syncJobStatus(req.userId!, updated.jobId, updated.stage)
   return res.json(updated)
 })
 
@@ -84,8 +97,14 @@ router.patch('/:id/stage', async (req: AuthRequest, res: Response) => {
 
   const updated = await prisma.application.update({
     where: { id: req.params.id },
-    data: { stage: result.data.stage },
+    data: {
+      stage: result.data.stage,
+      ...(result.data.stage === 'APPLIED' && !existing.appliedAt && { appliedAt: new Date() }),
+    },
   })
+  await rewardStage(req.userId!, updated.id, result.data.stage)
+  // A job from Find jobs follows its card: bookmarked = saved, sent = applied.
+  await syncJobStatus(req.userId!, updated.jobId, updated.stage)
   return res.json(updated)
 })
 
@@ -93,6 +112,7 @@ router.delete('/:id', async (req: AuthRequest, res: Response) => {
   const existing = await prisma.application.findFirst({ where: { id: req.params.id, userId: req.userId } })
   if (!existing) return res.status(404).json({ error: 'Not found' })
   await prisma.application.delete({ where: { id: req.params.id } })
+  await syncJobStatus(req.userId!, existing.jobId, null)
   return res.status(204).send()
 })
 
@@ -108,6 +128,7 @@ router.post('/:id/notes', async (req: AuthRequest, res: Response) => {
   const note = await prisma.applicationNote.create({
     data: { applicationId: req.params.id, content: result.data.content },
   })
+  await safeAward(req.userId!, 'APP_NOTE', note.id, XP.NOTE_ADDED)
   return res.status(201).json(note)
 })
 

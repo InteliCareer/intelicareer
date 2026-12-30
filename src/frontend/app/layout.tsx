@@ -1,25 +1,23 @@
-'use client'
-
 import './globals.css'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { useState } from 'react'
+import type { Metadata, Viewport } from 'next'
+import { Fredoka, Nunito } from 'next/font/google'
+import Providers from '@/components/providers/Providers'
+
+const display = Fredoka({ subsets: ['latin', 'latin-ext'], weight: ['500', '600', '700'], variable: '--font-display' })
+const body = Nunito({ subsets: ['latin', 'latin-ext'], weight: ['400', '600', '700', '800'], variable: '--font-body' })
+
+export const metadata: Metadata = {
+  title: 'InteliCareer: your path to a job in tech',
+  description: 'A daily path from learning to landing the job: roadmaps, streaks, and a tracker for every application and interview.',
+}
+
+export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#fff8ee' }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
-  const [queryClient] = useState(() => new QueryClient({
-    defaultOptions: { queries: { retry: 1, staleTime: 30_000 } },
-  }))
-
   return (
-    <html lang="en" className="dark">
-      <head>
-        <title>InteliCareer — Career Intelligence Dashboard</title>
-        <meta name="description" content="Track applications, analyze skill gaps, and visualize hiring trends." />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-      </head>
+    <html lang="en" className={`${display.variable} ${body.variable}`}>
       <body>
-        <QueryClientProvider client={queryClient}>
-          {children}
-        </QueryClientProvider>
+        <Providers>{children}</Providers>
       </body>
     </html>
   )

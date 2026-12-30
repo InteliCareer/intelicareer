@@ -4,11 +4,15 @@ import path from 'path'
 import fs from 'fs'
 import { prisma } from '../lib/prisma'
 import { requireAuth, AuthRequest } from '../middleware/auth'
+import { XP, safeAward } from '../services/progress'
+import { z } from 'zod'
+import { RESUME_DIR, clearResumeSkills, scanResume } from '../services/skillSignals'
+import { extractSkills } from '../services/skills'
 
 const router = Router()
 router.use(requireAuth)
 
-const UPLOAD_DIR = path.join(__dirname, '../../uploads/resumes')
+const UPLOAD_DIR = RESUME_DIR
 
 // Ensure upload dir exists
 fs.mkdirSync(UPLOAD_DIR, { recursive: true })
@@ -64,18 +68,50 @@ router.post('/upload', upload.single('resume'), async (req: AuthRequest, res: Re
     },
   })
 
+  // Once per user: re-uploading the resume does not earn XP again.
+  await safeAward(req.userId!, 'RESUME_UPLOADED', 'resume', XP.RESUME_UPLOADED)
+
+  // Read the skills off the resume so the roadmaps can skip what you know.
+  const scan = await scanResume(req.userId!)
+
   return res.json({
     message: 'Resume uploaded successfully',
     fileName: req.file.originalname,
     uploadedAt: new Date().toISOString(),
+    readable: scan?.readable ?? false,
+    skills: scan?.skills ?? [],
   })
+})
+
+// POST /api/resume/scan — Read the stored resume again
+router.post('/scan', async (req: AuthRequest, res: Response) => {
+  const scan = await scanResume(req.userId!)
+  if (!scan) return res.status(404).json({ error: 'No resume uploaded' })
+  return res.json(scan)
+})
+
+// POST /api/resume/match — Compare a pasted job description with your skills
+router.post('/match', async (req: AuthRequest, res: Response) => {
+  const result = z.object({ text: z.string().min(1).max(20000) }).safeParse(req.body)
+  if (!result.success) return res.status(400).json({ error: 'Paste a job description first' })
+
+  const asked = extractSkills(result.data.text)
+  const mine = await prisma.userSkill.findMany({
+    where: { userId: req.userId! },
+    select: { skill: { select: { name: true } } },
+  })
+  const have = new Set(mine.map((m) => m.skill.name))
+  const matched = asked.filter((s) => have.has(s.name)).map((s) => s.name)
+  const missing = asked.filter((s) => !have.has(s.name)).map((s) => s.name)
+  const score = asked.length ? Math.round((matched.length / asked.length) * 100) : 0
+  return res.json({ score, matched, missing, found: asked.length })
 })
 
 // GET /api/resume — Get resume info
 router.get('/', async (req: AuthRequest, res: Response) => {
   const profile = await prisma.userProfile.findUnique({
     where: { userId: req.userId! },
-    select: { resumePath: true, resumeName: true, resumeUploadedAt: true },
+    select: { resumePath: true, resumeName: true, resumeUploadedAt: true, resumeText: true, resumeSkills: true },
   })
 
   if (!profile?.resumePath) {
@@ -86,6 +122,9 @@ router.get('/', async (req: AuthRequest, res: Response) => {
     hasResume: true,
     fileName: profile.resumeName,
     uploadedAt: profile.resumeUploadedAt,
+    scanned: profile.resumeText !== null,
+    readable: !!profile.resumeText,
+    skills: profile.resumeSkills,
   })
 })
 
@@ -122,8 +161,9 @@ router.delete('/', async (req: AuthRequest, res: Response) => {
 
   await prisma.userProfile.update({
     where: { userId: req.userId! },
-    data: { resumePath: null, resumeName: null, resumeUploadedAt: null },
+    data: { resumePath: null, resumeName: null, resumeUploadedAt: null, resumeText: null, resumeSkills: [] },
   })
+  await clearResumeSkills(req.userId!)
 
   return res.json({ message: 'Resume removed' })
 })

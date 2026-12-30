@@ -4,32 +4,41 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useAuthStore } from '@/store/auth'
 import { cn } from '@/lib/utils'
+import { useT } from '@/lib/i18n'
+import Pip from '@/components/mascot/Pip'
 import {
-  LayoutDashboard,
-  Briefcase,
-  BarChart3,
-  Zap,
-  FileText,
-  Settings,
-  LogOut,
-  TrendingUp,
-  Rocket,
+  Home, Map, Briefcase, Rocket, TrendingUp, BarChart3, UserRound, LogOut,
 } from 'lucide-react'
 
-const navItems = [
-  { label: 'Overview',    href: '/dashboard',   icon: LayoutDashboard },
-  { label: 'Tracker',     href: '/tracker',      icon: Briefcase },
-  { label: 'Auto Apply',  href: '/auto-apply',   icon: Rocket },
-  { label: 'Market',      href: '/market',        icon: TrendingUp },
-  { label: 'Skill Gap',   href: '/skills',        icon: Zap },
-  { label: 'Insights',    href: '/insights',      icon: BarChart3 },
-  { label: 'Resume',      href: '/resume',        icon: FileText },
+const groups = [
+  {
+    label: 'Your path',
+    items: [
+      { label: 'Home',       href: '/dashboard',  icon: Home },
+      { label: 'Roadmaps',   href: '/roadmaps',   icon: Map },
+    ],
+  },
+  {
+    label: 'Job search',
+    items: [
+      { label: 'Applications', href: '/tracker',    icon: Briefcase },
+      { label: 'Find jobs',    href: '/auto-apply', icon: Rocket },
+    ],
+  },
+  {
+    label: 'Know the market',
+    items: [
+      { label: 'Market',    href: '/market',   icon: TrendingUp },
+      { label: 'Insights',  href: '/insights', icon: BarChart3 },
+    ],
+  },
 ]
 
 export default function Sidebar() {
   const pathname = usePathname()
   const router = useRouter()
   const { user, logout } = useAuthStore()
+  const { t } = useT()
 
   function handleLogout() {
     logout()
@@ -37,70 +46,66 @@ export default function Sidebar() {
   }
 
   return (
-    <aside className="w-56 shrink-0 flex flex-col h-screen bg-surface-card border-r border-surface-border">
-      {/* Logo */}
-      <div className="px-5 pt-6 pb-4">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-brand-600 flex items-center justify-center shrink-0">
-            <span className="text-white font-bold text-sm">I</span>
-          </div>
-          <div>
-            <div className="text-sm font-bold text-gray-100 leading-none">InteliCareer</div>
-            <div className="text-[10px] text-gray-500 mt-0.5">Career Intelligence</div>
-          </div>
-        </div>
-      </div>
+    <aside className="hidden h-screen w-60 md:flex shrink-0 flex-col border-r-2 border-surface-border bg-surface">
+      <Link href="/dashboard" className="flex items-center gap-2 px-5 pb-4 pt-5">
+        <Pip size={38} />
+        <span className="font-display text-xl font-semibold text-gray-900">InteliCareer</span>
+      </Link>
 
-      {/* Nav */}
-      <nav className="flex-1 px-3 py-2 space-y-0.5">
-        {navItems.map(({ label, href, icon: Icon }) => {
-          const active = pathname === href || pathname.startsWith(href + '/')
-          return (
-            <Link
-              key={href}
-              href={href}
-              className={cn(
-                'flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-all duration-100',
-                active
-                  ? 'bg-brand-600/20 text-brand-400 border border-brand-600/20'
-                  : 'text-gray-400 hover:text-gray-200 hover:bg-surface-elevated'
-              )}
-            >
-              <Icon className="w-4 h-4 shrink-0" />
-              {label}
-            </Link>
-          )
-        })}
+      <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-2">
+        {groups.map((g) => (
+          <div key={g.label}>
+            <div className="px-3 pb-1.5 text-xs font-extrabold text-gray-500">{t(g.label)}</div>
+            <div className="space-y-1">
+              {g.items.map(({ label, href, icon: Icon }) => {
+                const active = pathname === href || pathname.startsWith(href + '/')
+                return (
+                  <Link
+                    key={href}
+                    href={href}
+                    aria-current={active ? 'page' : undefined}
+                    className={cn(
+                      'flex items-center gap-3 rounded-2xl border-2 px-3 py-2 text-[15px] font-extrabold transition-colors',
+                      active
+                        ? 'border-brand-200 bg-brand-50 text-brand-700'
+                        : 'border-transparent text-gray-600 hover:bg-white hover:text-gray-900',
+                    )}
+                  >
+                    <Icon className="h-5 w-5 shrink-0" strokeWidth={2.4} />
+                    {t(label)}
+                  </Link>
+                )
+              })}
+            </div>
+          </div>
+        ))}
       </nav>
 
-      {/* Bottom */}
-      <div className="px-3 pb-4 space-y-0.5 border-t border-surface-border pt-3">
+      <div className="space-y-1 border-t-2 border-surface-border px-3 pb-4 pt-3">
         <Link
-          href="/settings"
-          className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-gray-400 hover:text-gray-200 hover:bg-surface-elevated transition-colors"
+          href="/profile"
+          aria-current={pathname === '/profile' ? 'page' : undefined}
+          className={cn(
+            'flex items-center gap-3 rounded-2xl border-2 px-3 py-2 text-[15px] font-extrabold transition-colors',
+            pathname === '/profile' ? 'border-brand-200 bg-brand-50 text-brand-700' : 'border-transparent text-gray-600 hover:bg-white hover:text-gray-900',
+          )}
         >
-          <Settings className="w-4 h-4" />
-          Settings
+          <UserRound className="h-5 w-5" strokeWidth={2.4} /> {t('Profile')}
         </Link>
-
         <button
           onClick={handleLogout}
-          className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-gray-400 hover:text-red-400 hover:bg-red-900/10 transition-colors"
+          className="flex w-full items-center gap-3 rounded-2xl px-3 py-2 text-sm font-bold text-gray-600 transition-colors hover:bg-coral-50 hover:text-coral-700"
         >
-          <LogOut className="w-4 h-4" />
-          Sign out
+          <LogOut className="h-4 w-4" strokeWidth={2.4} /> {t('Sign out')}
         </button>
-
         {user && (
-          <div className="flex items-center gap-2.5 px-3 py-2 mt-2">
-            <div className="w-7 h-7 rounded-full bg-brand-700 flex items-center justify-center shrink-0">
-              <span className="text-xs font-bold text-brand-200">
-                {user.name.charAt(0).toUpperCase()}
-              </span>
+          <div className="mt-2 flex items-center gap-2.5 px-3 py-1">
+            <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-sun-100 font-display text-sm font-semibold text-sun-700">
+              {user.name.charAt(0).toUpperCase()}
             </div>
             <div className="min-w-0">
-              <div className="text-xs font-medium text-gray-300 truncate">{user.name}</div>
-              <div className="text-[10px] text-gray-500 truncate">{user.email}</div>
+              <div className="truncate text-sm font-bold text-gray-800">{user.name}</div>
+              <div className="truncate text-xs text-gray-500">{user.email}</div>
             </div>
           </div>
         )}

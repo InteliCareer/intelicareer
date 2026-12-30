@@ -3,6 +3,7 @@
 // four-dimension version that runs synchronously with no LLM dependency.
 
 import { prisma } from '../lib/prisma'
+import { loadMatchProfile, matchJob } from './jobMatch'
 
 export interface EvaluationBreakdown {
   skills: { score: number; matched: string[]; missing: string[] }
@@ -26,39 +27,6 @@ function scoreToGrade(score: number): Evaluation['grade'] {
   if (score >= 55) return 'C'
   if (score >= 40) return 'D'
   return 'F'
-}
-
-function scoreSkills(jobText: string, userSkills: string[]) {
-  if (userSkills.length === 0) {
-    return { score: 0, matched: [], missing: [] }
-  }
-  const hay = jobText.toLowerCase()
-  const matched: string[] = []
-  const missing: string[] = []
-  for (const s of userSkills) {
-    const needle = s.toLowerCase()
-    if (hay.includes(needle)) matched.push(s)
-    else missing.push(s)
-  }
-  // Score = % of user skills mentioned in the job post, weighted mildly so that
-  // matching ~60% of skills still produces a good grade (few jobs name them all).
-  const pct = matched.length / userSkills.length
-  const normalized = Math.min(100, Math.round(pct * 100 * 1.5))
-  return { score: normalized, matched, missing }
-}
-
-function scoreRole(jobTitle: string, targetRole: string | null | undefined) {
-  if (!targetRole) return { score: 60, reason: 'No target role set — neutral score' }
-  const t = targetRole.toLowerCase()
-  const title = jobTitle.toLowerCase()
-  const tokens = t.split(/\s+/).filter(x => x.length > 2)
-  const hits = tokens.filter(tok => title.includes(tok)).length
-  if (hits === 0) return { score: 20, reason: `Title does not mention "${targetRole}"` }
-  const pct = hits / Math.max(tokens.length, 1)
-  return {
-    score: Math.round(pct * 100),
-    reason: `Title matches ${hits}/${tokens.length} of target-role tokens`,
-  }
 }
 
 function scoreLocation(
@@ -95,24 +63,32 @@ function scoreBonuses(job: {
 }
 
 export async function evaluateJob(userId: string, jobId: string): Promise<Evaluation> {
-  const [user, job] = await Promise.all([
-    prisma.user.findUnique({
-      where: { id: userId },
-      include: {
-        profile: true,
-        userSkills: { include: { skill: true } },
-      },
-    }),
+  const [user, job, me] = await Promise.all([
+    prisma.user.findUnique({ where: { id: userId }, include: { profile: true } }),
     prisma.job.findUnique({ where: { id: jobId } }),
+    loadMatchProfile(userId),
   ])
   if (!user) throw new Error('User not found')
   if (!job) throw new Error('Job not found')
 
-  const userSkillNames = user.userSkills.map(us => us.skill.name)
-  const jobText = `${job.title} ${job.description || ''} ${job.tags || ''}`
-
-  const skills   = scoreSkills(jobText, userSkillNames)
-  const role     = scoreRole(job.title, user.profile?.targetRole)
+  // Skills: the share of the skills the job asks for that you have, and
+  // the ones you are missing (whole-word matches from the skill catalog).
+  const m = matchJob(job, me)
+  const asked = m.matched.length + m.missing.length
+  const skills = {
+    score: !m.tech ? 0 : asked ? Math.round((m.matched.length / asked) * 100) : 50,
+    matched: m.matched,
+    missing: m.missing,
+  }
+  // Role: a tech role matching your target, at a level that fits you.
+  const levelNote = m.seniority === 'senior' ? 'senior role' : m.seniority === 'junior' ? 'entry-level role' : 'mid-level role'
+  const role = !m.tech
+    ? { score: 0, reason: 'Not a tech role' }
+    : {
+        score: Math.round((m.roleHit ? 60 : 25) + (m.seniority === 'junior' ? 40 : m.seniority === 'mid' ? 30 : (me.years ?? 0) >= 5 ? 30 : 5) - (m.yearsAsked !== null && me.years !== null && m.yearsAsked > me.years + 1 ? 20 : 0)),
+        reason: `${m.roleHit ? 'Matches your target role' : 'Title differs from your target role'}, ${levelNote}${m.yearsAsked ? `, asks for ${m.yearsAsked}+ years` : ''}`,
+      }
+  role.score = Math.max(0, Math.min(100, role.score))
   const location = scoreLocation(
     job.location,
     job.isRemote,

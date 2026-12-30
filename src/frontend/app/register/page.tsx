@@ -3,7 +3,10 @@
 import { useState, useMemo } from 'react'
 import { authApi } from '@/lib/api'
 import Link from 'next/link'
+import Pip from '@/components/mascot/Pip'
 import { Check, X, Mail, Eye, EyeOff } from 'lucide-react'
+import { useT } from '@/lib/i18n'
+import LanguageSwitch from '@/components/LanguageSwitch'
 
 interface PasswordCheck {
   label: string
@@ -19,6 +22,7 @@ const PASSWORD_CHECKS: PasswordCheck[] = [
 ]
 
 export default function RegisterPage() {
+  const { t } = useT()
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -43,7 +47,7 @@ export default function RegisterPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!allValid) {
-      setError('Please meet all password requirements')
+      setError(t('Please meet all password requirements'))
       return
     }
     setLoading(true)
@@ -56,7 +60,7 @@ export default function RegisterPage() {
       }
     } catch (err: unknown) {
       const e = err as { response?: { data?: { error?: string } } }
-      setError(e.response?.data?.error || 'Registration failed')
+      setError(t(e.response?.data?.error || 'Registration failed'))
     } finally {
       setLoading(false)
     }
@@ -83,32 +87,32 @@ export default function RegisterPage() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-surface px-4">
         <div className="w-full max-w-md text-center">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-brand-900/40 border border-brand-700/50 mb-6">
-            <Mail className="w-8 h-8 text-brand-400" />
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-brand-100 border border-brand-200 mb-6">
+            <Mail className="w-8 h-8 text-brand-600" />
           </div>
-          <h1 className="text-2xl font-bold text-gray-100 mb-2">Check your email</h1>
-          <p className="text-gray-400 mb-6">
-            We sent a verification link to<br />
-            <span className="text-gray-200 font-medium">{registeredEmail}</span>
+          <h1 className="text-2xl font-bold text-gray-900 mb-2">{t('Check your email')}</h1>
+          <p className="text-gray-600 mb-6">
+            {t('We sent a verification link to')}<br />
+            <span className="text-gray-800 font-medium">{registeredEmail}</span>
           </p>
           <div className="card p-6 text-left space-y-4">
             <div className="flex items-start gap-3">
-              <div className="w-6 h-6 rounded-full bg-brand-900/40 flex items-center justify-center shrink-0 mt-0.5">
-                <span className="text-brand-400 text-xs font-bold">1</span>
+              <div className="w-6 h-6 rounded-full bg-brand-100 flex items-center justify-center shrink-0 mt-0.5">
+                <span className="text-brand-600 text-xs font-bold">1</span>
               </div>
-              <p className="text-sm text-gray-300">Open the email from InteliCareer</p>
+              <p className="text-sm text-gray-700">{t('Open the email from InteliCareer')}</p>
             </div>
             <div className="flex items-start gap-3">
-              <div className="w-6 h-6 rounded-full bg-brand-900/40 flex items-center justify-center shrink-0 mt-0.5">
-                <span className="text-brand-400 text-xs font-bold">2</span>
+              <div className="w-6 h-6 rounded-full bg-brand-100 flex items-center justify-center shrink-0 mt-0.5">
+                <span className="text-brand-600 text-xs font-bold">2</span>
               </div>
-              <p className="text-sm text-gray-300">Click the <strong>Verify Email</strong> button</p>
+              <p className="text-sm text-gray-700">{t('Click the Verify Email button')}</p>
             </div>
             <div className="flex items-start gap-3">
-              <div className="w-6 h-6 rounded-full bg-brand-900/40 flex items-center justify-center shrink-0 mt-0.5">
-                <span className="text-brand-400 text-xs font-bold">3</span>
+              <div className="w-6 h-6 rounded-full bg-brand-100 flex items-center justify-center shrink-0 mt-0.5">
+                <span className="text-brand-600 text-xs font-bold">3</span>
               </div>
-              <p className="text-sm text-gray-300">You'll be redirected to your dashboard</p>
+              <p className="text-sm text-gray-700">{t('You’ll be taken to your home page')}</p>
             </div>
           </div>
 
@@ -116,19 +120,19 @@ export default function RegisterPage() {
             <button
               onClick={handleResend}
               disabled={resendCooldown > 0}
-              className="text-sm text-brand-400 hover:text-brand-300 disabled:text-gray-600 transition"
+              className="text-sm text-brand-600 hover:text-brand-700 disabled:text-gray-500 transition"
             >
-              {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend verification email'}
+              {resendCooldown > 0 ? t('Resend in {n}s', { n: resendCooldown }) : t('Resend verification email')}
             </button>
-            <p className="text-xs text-gray-600">
-              Check your spam folder if you don't see it.
+            <p className="text-xs text-gray-500">
+              {t('Check your spam folder if you don’t see it.')}
             </p>
           </div>
 
           <p className="text-gray-500 text-sm mt-8">
-            Wrong email?{' '}
-            <button onClick={() => setPendingVerification(false)} className="text-brand-400 hover:text-brand-300">
-              Go back
+            {t('Wrong email?')}{' '}
+            <button onClick={() => setPendingVerification(false)} className="text-brand-600 hover:text-brand-700">
+              {t('Go back')}
             </button>
           </p>
         </div>
@@ -138,27 +142,26 @@ export default function RegisterPage() {
 
   // ── Registration form ───────────────────────────────────────
   return (
-    <div className="min-h-screen flex items-center justify-center bg-surface px-4">
+    <div className="relative min-h-screen flex items-center justify-center bg-surface px-4">
+      <LanguageSwitch className="absolute right-4 top-4" />
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <div className="inline-flex items-center gap-2 mb-4">
-            <div className="w-9 h-9 rounded-lg bg-brand-600 flex items-center justify-center">
-              <span className="text-white font-bold text-lg">I</span>
-            </div>
-            <span className="text-xl font-bold text-gray-100">InteliCareer</span>
+          <div className="mb-4 flex flex-col items-center gap-1">
+            <Pip size={88} bob />
+            <span className="font-display text-2xl font-semibold text-gray-900">InteliCareer</span>
           </div>
-          <h1 className="text-2xl font-bold text-gray-100">Create your account</h1>
-          <p className="text-gray-500 mt-1 text-sm">Start tracking your career with intelligence</p>
+          <h1 className="text-2xl font-bold text-gray-900">{t('Create your account')}</h1>
+          <p className="text-gray-500 mt-1 text-sm">{t('Your path to a job in tech starts here.')}</p>
         </div>
 
         <div className="card p-8">
           <form onSubmit={handleSubmit} className="space-y-5">
             <div>
-              <label className="label">Full name</label>
+              <label className="label">{t('Full name')}</label>
               <input
                 className="input"
                 type="text"
-                placeholder="Deborah Colicchio"
+                placeholder={t('Your name')}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 required
@@ -167,11 +170,11 @@ export default function RegisterPage() {
               />
             </div>
             <div>
-              <label className="label">Email</label>
+              <label className="label">{t('Email')}</label>
               <input
                 className="input"
                 type="email"
-                placeholder="you@example.com"
+                placeholder={t('you@example.com')}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
@@ -180,12 +183,12 @@ export default function RegisterPage() {
               />
             </div>
             <div>
-              <label className="label">Password</label>
+              <label className="label">{t('Password')}</label>
               <div className="relative">
                 <input
                   className="input pr-10"
                   type={showPassword ? 'text' : 'password'}
-                  placeholder="Create a strong password"
+                  placeholder={t('Create a strong password')}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
@@ -195,7 +198,7 @@ export default function RegisterPage() {
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-300"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-700"
                   tabIndex={-1}
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -217,12 +220,12 @@ export default function RegisterPage() {
                       return (
                         <div key={label} className="flex items-center gap-1.5">
                           {ok ? (
-                            <Check className="w-3 h-3 text-emerald-400" />
+                            <Check className="w-3 h-3 text-emerald-600" />
                           ) : (
-                            <X className="w-3 h-3 text-gray-600" />
+                            <X className="w-3 h-3 text-gray-500" />
                           )}
-                          <span className={`text-xs ${ok ? 'text-emerald-400' : 'text-gray-500'}`}>
-                            {label}
+                          <span className={`text-xs ${ok ? 'text-emerald-600' : 'text-gray-500'}`}>
+                            {t(label)}
                           </span>
                         </div>
                       )
@@ -233,7 +236,7 @@ export default function RegisterPage() {
             </div>
 
             {error && (
-              <div className="text-sm text-red-400 bg-red-900/20 border border-red-800/40 rounded-lg px-3 py-2">
+              <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
                 {error}
               </div>
             )}
@@ -243,19 +246,19 @@ export default function RegisterPage() {
               className="btn-primary w-full"
               disabled={loading || !allValid}
             >
-              {loading ? 'Creating account...' : 'Create account'}
+              {loading ? t('Creating account…') : t('Create account')}
             </button>
           </form>
 
-          <p className="text-xs text-gray-600 mt-4 text-center">
-            By creating an account, you agree that your data is stored securely and used only for your job search.
+          <p className="text-xs text-gray-500 mt-4 text-center">
+            {t('By creating an account, you agree that your data is stored securely and used only for your job search.')}
           </p>
         </div>
 
         <p className="text-center text-gray-500 text-sm mt-6">
-          Already have an account?{' '}
-          <Link href="/login" className="text-brand-400 hover:text-brand-300">
-            Sign in
+          {t('Already have an account?')}{' '}
+          <Link href="/login" className="text-brand-600 hover:text-brand-700">
+            {t('Sign in')}
           </Link>
         </p>
       </div>
